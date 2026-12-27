@@ -51,7 +51,7 @@ export function TopBar({
         </button>
 
         {/* Zone 2: Clean role-isolated navigation links */}
-        <nav className="flex items-center gap-4 overflow-x-auto sm:gap-7" aria-label="Primary">
+        <nav className="flex items-center gap-4 sm:gap-7" aria-label="Primary">
           {navItems.map((item) => {
             const active = currentView === item.view;
             return (
@@ -59,14 +59,13 @@ export function TopBar({
                 key={item.view}
                 type="button"
                 onClick={() => onNavigate(item.view)}
-                className={`relative cursor-pointer whitespace-nowrap shrink-0 py-1.5 text-sm font-medium transition-colors ${
-                  active ? 'text-[#F8FAFC]' : 'text-[#94A3B8] hover:text-[#F8FAFC]'
+                className={`cursor-pointer whitespace-nowrap shrink-0 border-b-2 py-1.5 text-sm font-medium transition-colors ${
+                  active
+                    ? 'border-[#E71D36] text-[#F8FAFC]'
+                    : 'border-transparent text-[#94A3B8] hover:text-[#F8FAFC]'
                 }`}
               >
                 {item.label}
-                {active && (
-                  <span className="absolute inset-x-0 -bottom-[1px] h-[2px] bg-[#E71D36]" />
-                )}
               </button>
             );
           })}

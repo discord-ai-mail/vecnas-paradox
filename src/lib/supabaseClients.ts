@@ -141,38 +141,155 @@ export interface RosterFetchResult {
   stats: RosterSyncStats;
 }
 
-function matchesTargetEvent(row: Record<string, unknown>): boolean {
-  const candidates = [
+function matchesTargetValue(raw: unknown, matchedEventIds: Set<string>): boolean {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim().toLowerCase();
+    if (!trimmed) return false;
+    if (matchedEventIds.has(trimmed)) return true;
+    return (
+      trimmed === EVENT_ID ||
+      trimmed === 'vecnas_paradox' ||
+      trimmed === "vecna's paradox" ||
+      trimmed === 'vecnas paradox' ||
+      trimmed.includes('vecna')
+    );
+  }
+  if (typeof raw === 'number') {
+    return matchedEventIds.has(String(raw).toLowerCase());
+  }
+  if (Array.isArray(raw)) {
+    return raw.some((item) => matchesTargetValue(item, matchedEventIds));
+  }
+  return false;
+}
+
+function matchesTargetEvent(
+  row: Record<string, unknown>,
+  matchedEventIds: Set<string> = new Set([EVENT_ID])
+): boolean {
+  const fields = [
     row.event_id,
     row.event_slug,
     row.event_code,
     row.event_name,
     row.event_title,
-  ]
-    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
-    .map((v) => v.trim().toLowerCase());
+    row.event,
+    row.slug,
+    row.events,
+    row.event_ids,
+    row.selected_events,
+  ];
+  return fields.some((field) => {
+    if (typeof field === 'string' && field.trim().startsWith('[')) {
+      try {
+        return matchesTargetValue(JSON.parse(field), matchedEventIds);
+      } catch {
+        return matchesTargetValue(field, matchedEventIds);
+      }
+    }
+    return matchesTargetValue(field, matchedEventIds);
+  });
+}
 
-  if (candidates.length === 0) return false;
-  return candidates.some(
-    (v) =>
-      v === EVENT_ID ||
-      v === 'vecnas_paradox' ||
-      v === "vecna's paradox" ||
-      v === 'vecnas paradox' ||
-      v.includes('vecna')
+function parseMembersValue(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map((m) => String(m ?? '').trim()).filter(Boolean);
+  }
+  if (typeof raw === 'string') {
+    let candidate = raw.trim();
+    if (!candidate) return [];
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (candidate.startsWith('[') || candidate.startsWith('"[')) {
+        try {
+          const parsed: unknown = JSON.parse(candidate);
+          if (Array.isArray(parsed)) {
+            return parsed.map((m) => String(m ?? '').trim()).filter(Boolean);
+          }
+          if (typeof parsed === 'string') {
+            candidate = parsed.trim();
+            continue;
+          }
+        } catch {
+          break;
+        }
+      }
+      break;
+    }
+    return candidate
+      .split(',')
+      .map((m) => m.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function mergeRosterEntry(existing: RosterEntry, incoming: RosterEntry): RosterEntry {
+  const mergedMembers = Array.from(
+    new Set([...(existing.team_members || []), ...(incoming.team_members || [])])
   );
+  return {
+    ...existing,
+    display_name: existing.display_name || incoming.display_name,
+    email: existing.email || incoming.email,
+    college: existing.college || incoming.college,
+    department: existing.department || incoming.department,
+    team_members: mergedMembers,
+  };
+}
+
+async function fetchAllRowsPaged(
+  client: SupabaseClient,
+  table: string,
+  eqFilter?: { column: string; value: string },
+  pageSize = 500,
+  maxRows = 5000
+): Promise<{ rows: Array<Record<string, unknown>>; error: string | null }> {
+  const rows: Array<Record<string, unknown>> = [];
+  for (let from = 0; from < maxRows; from += pageSize) {
+    const to = from + pageSize - 1;
+    let query = client.from(table).select('*').range(from, to);
+    if (eqFilter) {
+      query = query.eq(eqFilter.column, eqFilter.value);
+    }
+    const { data, error } = await query;
+    if (error) {
+      return { rows, error: error.message };
+    }
+    const page = (data || []) as Array<Record<string, unknown>>;
+    rows.push(...page);
+    if (page.length < pageSize) break;
+  }
+  return { rows, error: null };
+}
+
+async function fetchByIdsBatched(
+  client: SupabaseClient,
+  table: string,
+  fkColumn: string,
+  ids: string[],
+  batchSize = 80
+): Promise<{ rows: Array<Record<string, unknown>>; error: string | null }> {
+  const rows: Array<Record<string, unknown>> = [];
+  for (let i = 0; i < ids.length; i += batchSize) {
+    const chunk = ids.slice(i, i + batchSize);
+    const { data, error } = await client.from(table).select('*').in(fkColumn, chunk);
+    if (error) {
+      return { rows, error: error.message };
+    }
+    rows.push(...((data || []) as Array<Record<string, unknown>>));
+  }
+  return { rows, error: null };
 }
 
 /**
  * Pulls online entries + registrations + participants + on-spot walk-in
  * registrations for event_id = 'vecnas-paradox' from the read-only AF2K27
- * Registry Supabase with resilient column & foreign-key fallbacks.
+ * Registry Supabase with resilient column, pagination & foreign-key fallbacks.
  */
 export async function fetchRegistryRoster(): Promise<RosterFetchResult> {
   const client = getRegistryClient();
   const warnings: string[] = [];
-  const results: RosterEntry[] = [];
-  const seenRefs = new Set<string>();
+  const resultsByRef = new Map<string, RosterEntry>();
   const stats: RosterSyncStats = {
     onlineEntries: 0,
     registrationsMatched: 0,
@@ -180,38 +297,93 @@ export async function fetchRegistryRoster(): Promise<RosterFetchResult> {
     onspotEntries: 0,
   };
 
-  // 1. Online event_entries (exact match first, then fallback scan for slug/casing variations)
-  let entryList: Array<Record<string, unknown>> = [];
-  const { data: exactEntries, error: entryError } = await client
-    .from('event_entries')
-    .select('*')
-    .eq('event_id', EVENT_ID);
-
-  if (entryError) {
-    warnings.push(`event_entries query failed: ${entryError.message}`);
-  } else if (Array.isArray(exactEntries) && exactEntries.length > 0) {
-    entryList = exactEntries as Array<Record<string, unknown>>;
-  } else {
-    const { data: fallbackEntries, error: fbError } = await client
-      .from('event_entries')
-      .select('*')
-      .limit(1000);
-    if (fbError) {
-      warnings.push(`event_entries fallback read failed: ${fbError.message}`);
+  const upsertLocalResult = (entry: RosterEntry) => {
+    const key = entry.reg_ref.trim().toUpperCase();
+    if (!key) return;
+    const existing = resultsByRef.get(key);
+    if (existing) {
+      resultsByRef.set(key, mergeRosterEntry(existing, entry));
     } else {
-      entryList = ((fallbackEntries || []) as Array<Record<string, unknown>>).filter(
-        matchesTargetEvent
-      );
-      if (entryList.length > 0) {
-        warnings.push(
-          `Matched ${entryList.length} event_entries via slug/name fallback instead of exact '${EVENT_ID}'.`
-        );
+      resultsByRef.set(key, entry);
+    }
+  };
+
+  // 0. Optionally resolve matching event IDs/UUIDs from `events` table if it exists
+  const matchedEventIds = new Set<string>([EVENT_ID, 'vecnas_paradox']);
+  const eventsProbe = await fetchAllRowsPaged(client, 'events', undefined, 200, 1000);
+  if (!eventsProbe.error) {
+    for (const ev of eventsProbe.rows) {
+      const evValues = [ev.id, ev.event_id, ev.slug, ev.code, ev.name, ev.title]
+        .filter((v): v is string | number => typeof v === 'string' || typeof v === 'number')
+        .map((v) => String(v).trim().toLowerCase());
+      if (evValues.some((v) => v === EVENT_ID || v.includes('vecna'))) {
+        if (ev.id !== undefined && ev.id !== null) {
+          matchedEventIds.add(String(ev.id).trim().toLowerCase());
+        }
+        if (ev.slug !== undefined && ev.slug !== null) {
+          matchedEventIds.add(String(ev.slug).trim().toLowerCase());
+        }
       }
     }
   }
+
+  // 1. Online event_entries: ALWAYS combine exact match + fallback scan so slug/case/UUID variants are never dropped
+  const entryMap = new Map<string, Record<string, unknown>>();
+  const addEntryRow = (row: Record<string, unknown>, fallbackIdx: number) => {
+    const dedupeKey = String(
+      row.id ?? `${row.registration_id ?? ''}-${row.event_id ?? ''}-${row.reg_ref ?? fallbackIdx}`
+    );
+    if (!entryMap.has(dedupeKey)) {
+      entryMap.set(dedupeKey, row);
+    }
+  };
+
+  const exactRes = await fetchAllRowsPaged(client, 'event_entries', {
+    column: 'event_id',
+    value: EVENT_ID,
+  });
+  if (exactRes.error) {
+    warnings.push(`event_entries exact query failed: ${exactRes.error}`);
+  } else {
+    exactRes.rows.forEach((row, i) => addEntryRow(row, i));
+  }
+
+  const scanRes = await fetchAllRowsPaged(client, 'event_entries');
+  if (scanRes.error) {
+    if (entryMap.size === 0) {
+      warnings.push(`event_entries scan failed: ${scanRes.error}`);
+    }
+  } else {
+    let fallbackAdded = 0;
+    const seenEventVals = new Set<string>();
+    scanRes.rows.forEach((row, i) => {
+      const evVal = row.event_id ?? row.event_slug ?? row.event_name;
+      if (typeof evVal === 'string' && evVal.trim()) {
+        seenEventVals.add(evVal.trim());
+      }
+      if (matchesTargetEvent(row, matchedEventIds)) {
+        const before = entryMap.size;
+        addEntryRow(row, i + 100000);
+        if (entryMap.size > before) fallbackAdded += 1;
+      }
+    });
+    if (fallbackAdded > 0) {
+      warnings.push(
+        `Matched ${fallbackAdded} additional event_entries via slug/name/UUID fallback.`
+      );
+    } else if (entryMap.size === 0 && scanRes.rows.length > 0 && seenEventVals.size > 0) {
+      warnings.push(
+        `No event_entries matched '${EVENT_ID}'. Found event IDs: ${Array.from(seenEventVals)
+          .slice(0, 12)
+          .join(', ')}.`
+      );
+    }
+  }
+
+  const entryList = Array.from(entryMap.values());
   stats.onlineEntries = entryList.length;
 
-  // 2. Parent registrations lookup (if event_entries carries registration_id)
+  // 2. Parent registrations lookup (batched to avoid HTTP 414 URI Too Long)
   const regIds = Array.from(
     new Set(
       entryList
@@ -225,22 +397,17 @@ export async function fetchRegistryRoster(): Promise<RosterFetchResult> {
   );
   const registrationsById = new Map<string, Record<string, unknown>>();
   if (regIds.length > 0) {
-    const { data: regRows, error: regError } = await client
-      .from('registrations')
-      .select('*')
-      .in('id', regIds);
-
-    if (regError) {
-      warnings.push(`registrations lookup warning: ${regError.message}`);
-    } else {
-      for (const reg of (regRows || []) as Array<Record<string, unknown>>) {
-        registrationsById.set(String(reg.id), reg);
-      }
-      stats.registrationsMatched = registrationsById.size;
+    const regRes = await fetchByIdsBatched(client, 'registrations', 'id', regIds);
+    if (regRes.error) {
+      warnings.push(`registrations lookup warning: ${regRes.error}`);
     }
+    for (const reg of regRes.rows) {
+      registrationsById.set(String(reg.id), reg);
+    }
+    stats.registrationsMatched = registrationsById.size;
   }
 
-  // 3. Online registration_participants (AF2K27 Registry links via registration_id)
+  // 3. Online registration_participants (batched across foreign key variants)
   const entryIds = entryList
     .map((e) => (typeof e.id === 'string' || typeof e.id === 'number' ? String(e.id) : ''))
     .filter(Boolean);
@@ -252,27 +419,22 @@ export async function fetchRegistryRoster(): Promise<RosterFetchResult> {
     recordWarningOnMissing = false
   ): Promise<boolean> => {
     if (ids.length === 0) return false;
-    const { data, error } = await client
-      .from('registration_participants')
-      .select('*')
-      .in(fkColumn, ids);
-
-    if (error) {
+    const partRes = await fetchByIdsBatched(client, 'registration_participants', fkColumn, ids);
+    if (partRes.error) {
       if (recordWarningOnMissing) {
-        warnings.push(`registration_participants (${fkColumn}): ${error.message}`);
+        warnings.push(`registration_participants (${fkColumn}): ${partRes.error}`);
       }
       return false;
     }
-    const rows = (data || []) as Array<Record<string, unknown>>;
-    for (const p of rows) {
+    for (const p of partRes.rows) {
       const key = String(p[fkColumn] ?? '');
       if (!key) continue;
       const list = participantsByKey.get(key) || [];
       list.push(p);
       participantsByKey.set(key, list);
     }
-    stats.participantsMatched += rows.length;
-    return rows.length > 0;
+    stats.participantsMatched += partRes.rows.length;
+    return partRes.rows.length > 0;
   };
 
   if (regIds.length > 0 || entryIds.length > 0) {
@@ -301,8 +463,7 @@ export async function fetchRegistryRoster(): Promise<RosterFetchResult> {
         ''
     ).trim();
 
-    if (!regRef || seenRefs.has(regRef.toUpperCase())) continue;
-    seenRefs.add(regRef.toUpperCase());
+    if (!regRef) continue;
 
     const joinedMembers =
       participantsByKey.get(entryId) || (regId ? participantsByKey.get(regId) : undefined) || [];
@@ -310,6 +471,11 @@ export async function fetchRegistryRoster(): Promise<RosterFetchResult> {
     const memberNames = joinedMembers
       .map((m) => String(m.name ?? m.full_name ?? m.participant_name ?? '').trim())
       .filter(Boolean);
+
+    const inlineMembers = parseMembersValue(
+      entry.team_members ?? entry.members ?? parentReg?.team_members
+    );
+    const combinedMembers = Array.from(new Set([...memberNames, ...inlineMembers]));
 
     const primaryName = String(
       entry.team_name ??
@@ -319,7 +485,7 @@ export async function fetchRegistryRoster(): Promise<RosterFetchResult> {
         parentReg?.leader_name ??
         parentReg?.full_name ??
         parentReg?.name ??
-        memberNames[0] ??
+        combinedMembers[0] ??
         regRef
     ).trim();
 
@@ -347,7 +513,7 @@ export async function fetchRegistryRoster(): Promise<RosterFetchResult> {
         ? joinedMembers[0].department
         : null);
 
-    results.push({
+    upsertLocalResult({
       id: `online-${entryId || regRef}`,
       reg_ref: regRef,
       source_type: 'ONLINE',
@@ -355,60 +521,63 @@ export async function fetchRegistryRoster(): Promise<RosterFetchResult> {
       email: primaryEmail ? String(primaryEmail).trim() : null,
       college: college ? String(college).trim() : null,
       department: department ? String(department).trim() : null,
-      team_members: memberNames,
+      team_members: combinedMembers,
       synced_at: new Date().toISOString(),
     });
   }
 
-  // 4. On-spot / Sheets walk-in entries
-  let onspotList: Array<Record<string, unknown>> = [];
-  const { data: exactOnspot, error: onspotError } = await client
-    .from('onspot_registrations')
-    .select('*')
-    .eq('event_id', EVENT_ID);
+  // 4. On-spot / Sheets walk-in entries (ALWAYS combine exact + fallback scan)
+  const onspotMap = new Map<string, Record<string, unknown>>();
+  const addOnspotRow = (row: Record<string, unknown>, fallbackIdx: number) => {
+    const dedupeKey = String(row.id ?? row.reg_ref ?? row.receipt_no ?? fallbackIdx);
+    if (!onspotMap.has(dedupeKey)) {
+      onspotMap.set(dedupeKey, row);
+    }
+  };
 
-  if (onspotError) {
-    warnings.push(`onspot_registrations query failed: ${onspotError.message}`);
-  } else if (Array.isArray(exactOnspot) && exactOnspot.length > 0) {
-    onspotList = exactOnspot as Array<Record<string, unknown>>;
+  const exactOnspotRes = await fetchAllRowsPaged(client, 'onspot_registrations', {
+    column: 'event_id',
+    value: EVENT_ID,
+  });
+  if (exactOnspotRes.error) {
+    warnings.push(`onspot_registrations exact query failed: ${exactOnspotRes.error}`);
   } else {
-    const { data: fallbackOnspot, error: fbOnspotErr } = await client
-      .from('onspot_registrations')
-      .select('*')
-      .limit(1000);
-    if (fbOnspotErr) {
-      warnings.push(`onspot_registrations fallback read failed: ${fbOnspotErr.message}`);
-    } else {
-      onspotList = ((fallbackOnspot || []) as Array<Record<string, unknown>>).filter(
-        matchesTargetEvent
-      );
-      if (onspotList.length > 0) {
-        warnings.push(
-          `Matched ${onspotList.length} onspot_registrations via slug/name fallback instead of exact '${EVENT_ID}'.`
-        );
+    exactOnspotRes.rows.forEach((row, i) => addOnspotRow(row, i));
+  }
+
+  const scanOnspotRes = await fetchAllRowsPaged(client, 'onspot_registrations');
+  if (scanOnspotRes.error) {
+    if (onspotMap.size === 0) {
+      warnings.push(`onspot_registrations scan failed: ${scanOnspotRes.error}`);
+    }
+  } else {
+    let fallbackAdded = 0;
+    scanOnspotRes.rows.forEach((row, i) => {
+      if (matchesTargetEvent(row, matchedEventIds)) {
+        const before = onspotMap.size;
+        addOnspotRow(row, i + 100000);
+        if (onspotMap.size > before) fallbackAdded += 1;
       }
+    });
+    if (fallbackAdded > 0) {
+      warnings.push(
+        `Matched ${fallbackAdded} additional onspot_registrations via slug/name/UUID fallback.`
+      );
     }
   }
+
+  const onspotList = Array.from(onspotMap.values());
   stats.onspotEntries = onspotList.length;
 
   for (const row of onspotList) {
     const regRef = String(
       row.reg_ref ?? row.registration_code ?? row.receipt_no ?? row.reg_code ?? row.id ?? ''
     ).trim();
-    if (!regRef || seenRefs.has(regRef.toUpperCase())) continue;
-    seenRefs.add(regRef.toUpperCase());
+    if (!regRef) continue;
 
-    const rawMembers = row.team_members ?? row.members ?? row.participants;
-    const teamMembers = Array.isArray(rawMembers)
-      ? rawMembers.map((m) => String(m).trim()).filter(Boolean)
-      : typeof rawMembers === 'string'
-        ? rawMembers
-            .split(',')
-            .map((m) => m.trim())
-            .filter(Boolean)
-        : [];
+    const teamMembers = parseMembersValue(row.team_members ?? row.members ?? row.participants);
 
-    results.push({
+    upsertLocalResult({
       id: `onspot-${String(row.id ?? regRef)}`,
       reg_ref: regRef,
       source_type: 'ONSPOT',
@@ -437,5 +606,5 @@ export async function fetchRegistryRoster(): Promise<RosterFetchResult> {
     });
   }
 
-  return { entries: results, warnings, stats };
+  return { entries: Array.from(resultsByRef.values()), warnings, stats };
 }

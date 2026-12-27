@@ -126,7 +126,7 @@ export function StaffAuthGate({
           <form onSubmit={handleSubmit} className="mt-6 space-y-4">
             <div>
               <label htmlFor="staff-email" className="block text-xs font-medium text-[#CBD5E1]">
-                Event-Head Email
+                Email
               </label>
               <input
                 id="staff-email"
@@ -134,7 +134,7 @@ export function StaffAuthGate({
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="head@af2k27.edu"
+                placeholder="Enter email"
                 className="mt-1.5 w-full rounded-lg border border-white/15 bg-[#050508] px-3.5 py-2.5 text-sm text-[#F8FAFC] placeholder-[#64748B] focus:border-[#E71D36] focus:outline-none"
               />
             </div>
@@ -175,7 +175,7 @@ export function StaffAuthGate({
             className="mt-5 inline-flex cursor-pointer items-center gap-1.5 text-xs text-[#94A3B8] transition-colors hover:text-white"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Back to Participant Check-In</span>
+            <span>Back</span>
           </button>
         </div>
       </main>

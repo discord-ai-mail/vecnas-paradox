@@ -28,13 +28,14 @@ import {
   type RuntimeConfig,
   type SubmissionRecord,
 } from '../types/event';
-import { EVENT_ID, isDriveWebhookConfigured, isEventSupabaseConfigured } from '../lib/config';
+import { EVENT_ID, isEventSupabaseConfigured } from '../lib/config';
 import { fetchRegistryRoster, getEventClient } from '../lib/supabaseClients';
-import { formatClock, makeId, toLocalDateTimeInput } from '../lib/formatters';
+import { formatClock, makeId } from '../lib/formatters';
 import { pickPreferredRound } from '../lib/eventStore';
 import { CharacterAvatar, deriveAvatarMood } from '../components/CharacterAvatar';
 import { SetupScriptsDrawer } from '../components/SetupScriptsDrawer';
 import { ResponseAnswerCard, ResponsesViewer } from '../components/ResponsesViewer';
+import { RoundSchedulePanel } from '../components/RoundSchedulePanel';
 
 interface AdminConsoleProps {
   headUser: User;
@@ -406,12 +407,7 @@ export function AdminConsole({
       {/* Header Row */}
       <div className="flex flex-col justify-between gap-4 border-b border-white/10 pb-5 lg:flex-row lg:items-center">
         <div>
-          <p className="font-mono text-xs text-[#94A3B8]">
-            {headUser.email} · Event DB:{' '}
-            {isEventSupabaseConfigured(config) ? 'Supabase Live' : 'Local Fallback'} · Drive:{' '}
-            {isDriveWebhookConfigured(config) ? 'Connected' : 'Pending'}
-          </p>
-          <h1 className="mt-1 font-display text-2xl font-bold text-[#F8FAFC]">
+          <h1 className="font-display text-2xl font-bold text-[#F8FAFC]">
             Head Command Center
           </h1>
         </div>
@@ -628,7 +624,9 @@ export function AdminConsole({
                     {lastSyncReport.error}
                   </p>
 
-                  {lastSyncReport.error.includes('auth.uid(): NULL') && (
+                  {/auth\.uid\(\): NULL|row-level security|permission denied|unauthorized/i.test(
+                    lastSyncReport.error
+                  ) && (
                     <form
                       onSubmit={(e) => void handleEventDbSignIn(e)}
                       className="rounded-lg border border-white/10 bg-[#050508] p-3.5"
@@ -720,7 +718,9 @@ export function AdminConsole({
                           <td className="px-4 py-2.5">{r.email || '—'}</td>
                           <td className="px-4 py-2.5">{r.college || '—'}</td>
                           <td className="px-4 py-2.5">
-                            {r.team_members.length > 0 ? r.team_members.join(', ') : '—'}
+                            {Array.isArray(r.team_members) && r.team_members.length > 0
+                              ? r.team_members.join(', ')
+                              : '—'}
                           </td>
                         </tr>
                       ))}
@@ -767,7 +767,7 @@ export function AdminConsole({
                             <CharacterAvatar
                               character={s.avatar_character}
                               mood={mood}
-                              size={46}
+                              size={34}
                               label={s.participant_name}
                               sublabel={`${s.answered_count}/${roundQuestions.length}`}
                             />
@@ -1189,54 +1189,13 @@ export function AdminConsole({
             </div>
           </div>
 
-          {/* Schedule Settings */}
-          <div className="space-y-4 rounded-xl border border-white/10 bg-[#0A101A]/95 p-6 lg:col-span-5">
-            <h3 className="font-display text-base font-semibold text-[#F8FAFC]">
-              Schedule &amp; Duration
-            </h3>
-
-            <div>
-              <label className="block text-xs text-[#CBD5E1]">Duration (seconds)</label>
-              <input
-                type="number"
-                min={60}
-                max={14400}
-                step={30}
-                value={activeRound.duration_seconds}
-                onChange={(e) => {
-                  const sec = Math.max(60, Number(e.target.value) || 60);
-                  void onUpdateRound(activeRound.id, { duration_seconds: sec });
-                }}
-                className="mt-1.5 w-full rounded-lg border border-white/15 bg-[#050508] px-3.5 py-2 font-mono text-sm tabular-nums text-[#F8FAFC] focus:border-[#00F0FF] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs text-[#CBD5E1]">Scheduled Start Time</label>
-              <input
-                type="datetime-local"
-                value={toLocalDateTimeInput(activeRound.start_time)}
-                onChange={(e) => {
-                  const iso = e.target.value ? new Date(e.target.value).toISOString() : null;
-                  void onUpdateRound(activeRound.id, { start_time: iso });
-                }}
-                className="mt-1.5 w-full rounded-lg border border-white/15 bg-[#050508] px-3.5 py-2 font-mono text-xs text-[#F8FAFC] focus:border-[#00F0FF] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs text-[#CBD5E1]">Scheduled End Time</label>
-              <input
-                type="datetime-local"
-                value={toLocalDateTimeInput(activeRound.end_time)}
-                onChange={(e) => {
-                  const iso = e.target.value ? new Date(e.target.value).toISOString() : null;
-                  void onUpdateRound(activeRound.id, { end_time: iso });
-                }}
-                className="mt-1.5 w-full rounded-lg border border-white/15 bg-[#050508] px-3.5 py-2 font-mono text-xs text-[#F8FAFC] focus:border-[#00F0FF] focus:outline-none"
-              />
-            </div>
-          </div>
+          {/* Friendly Schedule & Duration Builder */}
+          <RoundSchedulePanel
+            round={activeRound}
+            nowMs={nowMs}
+            onSaveSchedule={onUpdateRound}
+            onNotice={showBanner}
+          />
         </section>
       )}
 
@@ -1263,7 +1222,7 @@ export function AdminConsole({
                       idleHesitation: inspectedSession.idle_hesitation,
                       isLive: activeRound?.status === 'live',
                     })}
-                    size={44}
+                    size={34}
                   />
                   <div>
                     <h3 className="font-display text-base font-semibold text-[#F8FAFC]">

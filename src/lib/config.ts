@@ -5,11 +5,17 @@ import type { RuntimeConfig } from '../types/event';
  */
 export const EVENT_ID = 'vecnas-paradox';
 
+function cleanEnvValue(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return value.trim().replace(/^(['"])([\s\S]*)\1$/, '$2').trim();
+}
+
 export const REGISTRY_SUPABASE_URL =
-  import.meta.env.VITE_REGISTRY_SUPABASE_URL || 'https://pjjazfeynxthynheadlc.supabase.co';
+  cleanEnvValue(import.meta.env.VITE_REGISTRY_SUPABASE_URL) ||
+  'https://pjjazfeynxthynheadlc.supabase.co';
 
 export const REGISTRY_SUPABASE_ANON_KEY =
-  import.meta.env.VITE_REGISTRY_SUPABASE_ANON_KEY ||
+  cleanEnvValue(import.meta.env.VITE_REGISTRY_SUPABASE_ANON_KEY) ||
   'sb_publishable_HHZKvnHv4o3OIyust7VXeQ_UISjv2Ch';
 
 /**
@@ -17,17 +23,19 @@ export const REGISTRY_SUPABASE_ANON_KEY =
  * Organizers can configure these via environment variables OR live inside
  * the Head Admin Console "Setup & Scripts" drawer.
  */
-export const DEFAULT_EVENT_SUPABASE_URL = import.meta.env.VITE_EVENT_SUPABASE_URL || '';
-export const DEFAULT_EVENT_SUPABASE_ANON_KEY = import.meta.env.VITE_EVENT_SUPABASE_ANON_KEY || '';
-export const DEFAULT_GDRIVE_WEBHOOK_URL = import.meta.env.VITE_GDRIVE_WEBHOOK_URL || '';
+export const DEFAULT_EVENT_SUPABASE_URL = cleanEnvValue(import.meta.env.VITE_EVENT_SUPABASE_URL);
+export const DEFAULT_EVENT_SUPABASE_ANON_KEY = cleanEnvValue(
+  import.meta.env.VITE_EVENT_SUPABASE_ANON_KEY
+);
+export const DEFAULT_GDRIVE_WEBHOOK_URL = cleanEnvValue(import.meta.env.VITE_GDRIVE_WEBHOOK_URL);
 
 const RUNTIME_CONFIG_STORAGE_KEY = 'vecnas_paradox_runtime_config_v1';
 
 export function loadRuntimeConfig(): RuntimeConfig {
   const fallback: RuntimeConfig = {
-    eventSupabaseUrl: DEFAULT_EVENT_SUPABASE_URL.trim(),
-    eventSupabaseAnonKey: DEFAULT_EVENT_SUPABASE_ANON_KEY.trim(),
-    gdriveWebhookUrl: DEFAULT_GDRIVE_WEBHOOK_URL.trim(),
+    eventSupabaseUrl: DEFAULT_EVENT_SUPABASE_URL,
+    eventSupabaseAnonKey: DEFAULT_EVENT_SUPABASE_ANON_KEY,
+    gdriveWebhookUrl: DEFAULT_GDRIVE_WEBHOOK_URL,
     customAudioUrl: '',
     audioVolume: 0.35,
   };
@@ -36,11 +44,14 @@ export function loadRuntimeConfig(): RuntimeConfig {
     const raw = window.localStorage.getItem(RUNTIME_CONFIG_STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<RuntimeConfig>;
+    const storedUrl = cleanEnvValue(parsed.eventSupabaseUrl);
+    const storedKey = cleanEnvValue(parsed.eventSupabaseAnonKey);
+    const storedWebhook = cleanEnvValue(parsed.gdriveWebhookUrl);
     return {
-      eventSupabaseUrl: (parsed.eventSupabaseUrl ?? fallback.eventSupabaseUrl).trim(),
-      eventSupabaseAnonKey: (parsed.eventSupabaseAnonKey ?? fallback.eventSupabaseAnonKey).trim(),
-      gdriveWebhookUrl: (parsed.gdriveWebhookUrl ?? fallback.gdriveWebhookUrl).trim(),
-      customAudioUrl: (parsed.customAudioUrl ?? '').trim(),
+      eventSupabaseUrl: storedUrl || fallback.eventSupabaseUrl,
+      eventSupabaseAnonKey: storedKey || fallback.eventSupabaseAnonKey,
+      gdriveWebhookUrl: storedWebhook || fallback.gdriveWebhookUrl,
+      customAudioUrl: cleanEnvValue(parsed.customAudioUrl),
       audioVolume:
         typeof parsed.audioVolume === 'number'
           ? Math.max(0, Math.min(1, parsed.audioVolume))
@@ -56,10 +67,10 @@ export function saveRuntimeConfig(config: RuntimeConfig): void {
     window.localStorage.setItem(
       RUNTIME_CONFIG_STORAGE_KEY,
       JSON.stringify({
-        eventSupabaseUrl: config.eventSupabaseUrl.trim(),
-        eventSupabaseAnonKey: config.eventSupabaseAnonKey.trim(),
-        gdriveWebhookUrl: config.gdriveWebhookUrl.trim(),
-        customAudioUrl: (config.customAudioUrl ?? '').trim(),
+        eventSupabaseUrl: cleanEnvValue(config.eventSupabaseUrl),
+        eventSupabaseAnonKey: cleanEnvValue(config.eventSupabaseAnonKey),
+        gdriveWebhookUrl: cleanEnvValue(config.gdriveWebhookUrl),
+        customAudioUrl: cleanEnvValue(config.customAudioUrl),
         audioVolume:
           typeof config.audioVolume === 'number'
             ? Math.max(0, Math.min(1, config.audioVolume))

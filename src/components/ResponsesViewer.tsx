@@ -677,7 +677,7 @@ export function ResponsesViewer({
                     <CharacterAvatar
                       character={charId}
                       mood={isEscaped ? 'escaped_joy' : 'trapped_void'}
-                      size={40}
+                      size={34}
                       interactive={false}
                     />
                     <div>

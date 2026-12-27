@@ -32,6 +32,7 @@ import { getRegistryClient } from '../lib/supabaseClients';
 import {
   getParticipantRoundSummary,
   getRoundAccessState,
+  parseTeamMembers,
   pickPreferredRound,
 } from '../lib/eventStore';
 import { formatClock, formatScheduledTime } from '../lib/formatters';
@@ -41,6 +42,7 @@ interface EntryPortalProps {
   rounds: EventRound[];
   sessions: ParticipantSession[];
   nowMs: number;
+  onRefreshRoster?: () => Promise<RosterEntry[]>;
   onVerifyDeskEntry: (params: {
     name: string;
     email: string;
@@ -60,8 +62,6 @@ interface EntryPortalProps {
 }
 
 type VerifyMode = 'lookup' | 'onspot' | 'account';
-
-const HERO_BACKDROP_SRC = '/src/assets/images/upside_down_rift_hero_1798344541713.jpg';
 
 function escapeStatusLabel(status: EscapeStatus): string {
   switch (status) {
@@ -120,6 +120,7 @@ export function EntryPortal({
   rounds,
   sessions,
   nowMs,
+  onRefreshRoster,
   onVerifyDeskEntry,
   onEnterArena,
   onResumeSession,
@@ -195,7 +196,29 @@ export function EntryPortal({
     }
   };
 
-  const handleRosterVerify = () => {
+  const findRosterMatches = (list: RosterEntry[], query: string): RosterEntry[] => {
+    const exactMatches = list.filter(
+      (entry) =>
+        (entry.reg_ref || '').trim().toLowerCase() === query ||
+        (entry.email || '').trim().toLowerCase() === query ||
+        (entry.display_name || '').trim().toLowerCase() === query
+    );
+    if (exactMatches.length > 0) return exactMatches;
+
+    return list.filter((entry) => {
+      const members = parseTeamMembers(entry.team_members);
+      return (
+        (entry.reg_ref || '').toLowerCase().includes(query) ||
+        (entry.email || '').toLowerCase().includes(query) ||
+        (entry.display_name || '').toLowerCase().includes(query) ||
+        (entry.college || '').toLowerCase().includes(query) ||
+        (entry.department || '').toLowerCase().includes(query) ||
+        members.some((m) => m.toLowerCase().includes(query))
+      );
+    });
+  };
+
+  const handleRosterVerify = async () => {
     setErrorMsg(null);
     setStatusMsg(null);
     setMatchCandidates([]);
@@ -205,34 +228,27 @@ export function EntryPortal({
       return;
     }
 
-    const exactMatches = roster.filter(
-      (entry) =>
-        entry.reg_ref.toLowerCase() === q ||
-        (entry.email && entry.email.toLowerCase() === q) ||
-        entry.display_name.toLowerCase() === q
-    );
+    let matches = findRosterMatches(roster, q);
 
-    const partialMatches =
-      exactMatches.length > 0
-        ? exactMatches
-        : roster.filter(
-            (entry) =>
-              entry.reg_ref.toLowerCase().includes(q) ||
-              (entry.email && entry.email.toLowerCase().includes(q)) ||
-              entry.display_name.toLowerCase().includes(q) ||
-              (entry.college && entry.college.toLowerCase().includes(q)) ||
-              (entry.department && entry.department.toLowerCase().includes(q)) ||
-              entry.team_members.some((m) => m.toLowerCase().includes(q))
-          );
+    // If local cache missed (e.g. cold load on Vercel or newly synced entry), query live roster_cache
+    if (matches.length === 0 && onRefreshRoster) {
+      setVerifying(true);
+      try {
+        const freshRoster = await onRefreshRoster();
+        matches = findRosterMatches(freshRoster, q);
+      } finally {
+        setVerifying(false);
+      }
+    }
 
-    if (partialMatches.length === 1) {
-      selectRosterEntry(partialMatches[0], true);
+    if (matches.length === 1) {
+      selectRosterEntry(matches[0], true);
       return;
     }
 
-    if (partialMatches.length > 1) {
+    if (matches.length > 1) {
       setMatchedRoster(null);
-      setMatchCandidates(partialMatches.slice(0, 12));
+      setMatchCandidates(matches.slice(0, 12));
       setStatusMsg('Multiple matching entries found. Select yours below.');
       return;
     }
@@ -303,8 +319,13 @@ export function EntryPortal({
         return;
       }
 
-      const userEmail = (data.user.email || '').toLowerCase();
-      const cached = roster.find((r) => r.email && r.email.toLowerCase() === userEmail);
+      const userEmail = (data.user.email || '').trim().toLowerCase();
+      let cached = roster.find((r) => r.email && r.email.trim().toLowerCase() === userEmail);
+
+      if (!cached && onRefreshRoster) {
+        const freshRoster = await onRefreshRoster();
+        cached = freshRoster.find((r) => r.email && r.email.trim().toLowerCase() === userEmail);
+      }
 
       if (!cached) {
         setMatchedRoster(null);
@@ -471,31 +492,21 @@ export function EntryPortal({
     <main className="relative z-10">
       {/* Hero Split Section */}
       <section className="relative overflow-hidden border-b border-white/10">
-        {/* Background generated Rift artwork */}
+        {/* Background CSS Rift Glow */}
         <div
+          aria-hidden="true"
           className="pointer-events-none absolute inset-0"
           style={{
             background:
               'radial-gradient(circle at 55% 40%, rgba(0,240,255,0.14), rgba(231,29,54,0.12) 45%, #050508 82%)',
           }}
-        >
-          <img
-            src={HERO_BACKDROP_SRC}
-            alt="Dimensional rift inside dark research chamber"
-            referrerPolicy="no-referrer"
-            className="h-full w-full object-cover opacity-55"
-            onError={(e) => {
-              e.currentTarget.style.display = 'none';
-            }}
-          />
-          <div className="absolute inset-0 bg-gradient-to-b from-[#050508]/60 via-[#050508]/78 to-[#050508]" />
-        </div>
+        />
 
-        <div className="relative mx-auto grid max-w-7xl items-start gap-10 px-4 py-14 sm:px-6 md:py-20 lg:grid-cols-12 lg:gap-12 lg:px-8">
+        <div className="relative mx-auto grid max-w-7xl items-start gap-10 px-4 py-12 sm:px-6 md:py-16 lg:grid-cols-12 lg:gap-12 lg:px-8">
           {/* Left Narrative Column */}
-          <div className="lg:col-span-5 lg:pt-6">
+          <div className="lg:col-span-5 lg:pt-4">
             <p className="font-mono text-xs tracking-[0.2em] text-[#00F0FF]">
-              AF2K27 · Flagship Event
+              Buildathon · Flagship Event
             </p>
             <h1 className="mt-4 font-display text-4xl font-bold leading-[1.06] tracking-tight text-[#F8FAFC] sm:text-5xl lg:text-6xl">
               Outrun the rift before time locks shut.
@@ -578,9 +589,6 @@ export function EntryPortal({
                 <h2 className="font-display text-xl font-semibold text-[#F8FAFC]">
                   Participant Login
                 </h2>
-                <p className="mt-1 text-xs text-[#94A3B8]">
-                  Only confirmed event registrations are permitted to enter.
-                </p>
               </div>
 
               {/* Segmented verification switcher */}
@@ -656,38 +664,23 @@ export function EntryPortal({
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') {
                             e.preventDefault();
-                            handleRosterVerify();
+                            void handleRosterVerify();
                           }
                         }}
-                        placeholder="e.g. HK-2K27-144, email, name, or college"
+                        placeholder="Pass ID, email, name, or college"
                         className="w-full rounded-lg border border-white/15 bg-[#050508] py-2.5 pl-10 pr-4 text-sm text-[#F8FAFC] placeholder-[#64748B] focus:border-[#00F0FF] focus:outline-none"
                       />
                     </div>
                     <button
                       type="button"
-                      onClick={handleRosterVerify}
-                      className="inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-lg border border-[#00F0FF]/40 bg-[#00F0FF]/10 px-5 py-2.5 text-sm font-medium text-[#00F0FF] transition-colors hover:bg-[#00F0FF]/20"
+                      disabled={verifying}
+                      onClick={() => void handleRosterVerify()}
+                      className="inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-lg border border-[#00F0FF]/40 bg-[#00F0FF]/10 px-5 py-2.5 text-sm font-medium text-[#00F0FF] transition-colors hover:bg-[#00F0FF]/20 disabled:opacity-50"
                     >
                       <UserCheck className="h-4 w-4" />
-                      Verify
+                      {verifying ? 'Checking...' : 'Verify'}
                     </button>
                   </div>
-                  <p className="text-[11px] text-[#64748B]">
-                    Registered at the Event Desk without a Pass ID?{' '}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setVerifyMode('onspot');
-                        setMatchedRoster(null);
-                        setMatchCandidates([]);
-                        setErrorMsg(null);
-                        setStatusMsg(null);
-                      }}
-                      className="cursor-pointer font-medium text-[#00F0FF] hover:underline"
-                    >
-                      Verify Desk Registration
-                    </button>
-                  </p>
 
                   {/* Multiple matching candidates */}
                   {matchCandidates.length > 0 && (
@@ -982,7 +975,7 @@ export function EntryPortal({
                         <CharacterAvatar
                           character={charId}
                           mood={selected ? previewMood : 'calm_focus'}
-                          size={44}
+                          size={52}
                           showMoodRing={selected}
                         />
                         <span className="mt-1.5 text-[11px] font-medium text-[#E2E8F0]">
@@ -1158,18 +1151,10 @@ export function EntryPortal({
         </div>
       </section>
 
-      {/* Upside Down World, Gate Open/Close, Vecna, Mind Flayer & All 8 Characters */}
+      {/* All 8 Playable Characters */}
       <CharacterRosterShowcase
         selectedCharacter={selectedCharacter}
         onSelectCharacter={(charId) => setSelectedCharacter(charId)}
-        activeRoundStatus={activeRound?.status}
-        tensionLevel={
-          activeRoundAccess.kind === 'closed'
-            ? 1
-            : activeRoundAccess.kind === 'live'
-              ? 0.55
-              : 0.2
-        }
       />
 
       {/* Brief Three-Column Overview Section (participant-facing only) */}
@@ -1208,7 +1193,7 @@ export function EntryPortal({
       {/* Minimal Footer with discreet Staff Sign-In link */}
       <footer className="border-t border-white/10">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-6 text-xs text-[#64748B] sm:px-6 lg:px-8">
-          <span>Vecna&apos;s Paradox · AF2K27</span>
+          <span>Vecna&apos;s Paradox</span>
           <button
             type="button"
             onClick={() => onNavigate('admin')}
@@ -1260,7 +1245,7 @@ export function EntryPortal({
                       ? moodForStatus(modalPrimarySession.escape_status)
                       : 'calm_focus'
                   }
-                  size={54}
+                  size={52}
                   showMoodRing
                 />
                 <div className="min-w-0 flex-1">

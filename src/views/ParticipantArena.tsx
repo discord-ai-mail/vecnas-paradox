@@ -445,7 +445,7 @@ export function ParticipantArena({
               <CharacterAvatar
                 character={participantIdentity.avatarCharacter}
                 mood={activeRoundAccess.kind === 'closed' ? 'trapped_void' : 'calm_focus'}
-                size={84}
+                size={58}
               />
             </div>
             <p className="mt-4 font-mono text-xs uppercase tracking-[0.18em] text-[#00F0FF]">
@@ -523,7 +523,7 @@ export function ParticipantArena({
 
     return (
       <main className="relative z-10 mx-auto flex min-h-[70vh] max-w-xl flex-col items-center justify-center px-4 text-center">
-        <CharacterAvatar character="Max" mood="calm_focus" size={88} />
+        <CharacterAvatar character="Max" mood="calm_focus" size={68} />
         <h2 className="mt-6 font-display text-2xl font-bold text-[#F8FAFC]">
           Check in to enter the arena
         </h2>
@@ -547,7 +547,7 @@ export function ParticipantArena({
       {/* Top Arena Status Strip */}
       <div className="mb-6 flex flex-col justify-between gap-4 border-b border-white/10 pb-5 md:flex-row md:items-center">
         <div className="flex items-center gap-4">
-          <CharacterAvatar character={mySession.avatar_character} mood={myMood} size={56} />
+          <CharacterAvatar character={mySession.avatar_character} mood={myMood} size={44} />
           <div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-[#94A3B8]">
               <span>{mySession.participant_name}</span>
@@ -653,7 +653,7 @@ export function ParticipantArena({
               <CharacterAvatar
                 character={mySession.avatar_character}
                 mood="escaped_joy"
-                size={96}
+                size={68}
               />
             </div>
             <h2 className="mt-4 font-display text-3xl font-bold tracking-tight text-[#00F0FF]">
@@ -688,7 +688,7 @@ export function ParticipantArena({
               <CharacterAvatar
                 character={mySession.avatar_character}
                 mood="trapped_void"
-                size={92}
+                size={54}
                 interactive={false}
               />
             </div>
@@ -786,7 +786,7 @@ export function ParticipantArena({
                 <CharacterAvatar
                   character={s.avatar_character}
                   mood="calm_focus"
-                  size={64}
+                  size={36}
                   label={s.participant_name}
                   sublabel={s.id === mySession.id ? 'You' : s.avatar_character}
                 />

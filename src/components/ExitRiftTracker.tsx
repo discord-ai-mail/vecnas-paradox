@@ -348,15 +348,24 @@ export function ExitRiftTracker({
                 boxShadow: '0 0 12px rgba(231,29,54,0.85)',
               }}
             />
-            <div className="absolute inset-x-0 top-0 flex justify-around">
-              {[16, 26, 18, 32, 20, 28].map((vh, i) => (
-                <span
-                  key={i}
-                  className="w-[2px] rounded-b-full bg-gradient-to-b from-[#450A0A] via-[#991B1B] to-[#E71D36]/40"
-                  style={{ height: compact ? `${Math.round(vh * 0.8)}px` : `${vh * 1.9}px` }}
+            <svg
+              viewBox="0 0 240 68"
+              preserveAspectRatio="none"
+              className="pointer-events-none absolute inset-x-0 top-0 h-16 w-full overflow-visible"
+            >
+              {[18, 56, 98, 142, 184, 220].map((vx, i) => (
+                <path
+                  key={vx}
+                  d={`M${vx},0 C${vx - 7},${16 + (i % 2) * 8} ${vx + 8},${34 + (i % 3) * 8} ${vx - 3},${compact ? 30 : 54 + (i % 3) * 6}`}
+                  stroke={i % 2 === 0 ? '#7F1D1D' : '#991B1B'}
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  fill="none"
+                  className={i % 2 === 0 ? 'anim-tendril-writhe-a' : 'anim-tendril-writhe-b'}
+                  opacity="0.72"
                 />
               ))}
-            </div>
+            </svg>
           </div>
 
           {/* Throw Energy Surge when Vecna hurls a trapped victim up to the Mind Flayer */}
@@ -371,11 +380,25 @@ export function ExitRiftTracker({
             />
           )}
 
-          {/* Lightning Flash Burst */}
+          {/* Jagged Lightning Flash Burst */}
           {stormFlash && (
             <div className="anim-bolt-flash absolute inset-0 z-[2]">
-              <span className="absolute left-[42%] top-0 h-[72%] w-[2px] rotate-12 bg-[#FEE2E2] shadow-[0_0_16px_#E71D36]" />
-              <span className="absolute left-[62%] top-0 h-[62%] w-[2px] -rotate-14 bg-[#FEE2E2] shadow-[0_0_16px_#E71D36]" />
+              <svg viewBox="0 0 300 180" preserveAspectRatio="none" className="h-full w-full">
+                <path
+                  d="M126,0 L114,42 L134,54 L112,102 L124,108 L106,144"
+                  stroke="#FEE2E2"
+                  strokeWidth="2.2"
+                  strokeLinejoin="round"
+                  fill="none"
+                />
+                <path
+                  d="M188,0 L198,34 L178,48 L194,92 L180,98 L192,130"
+                  stroke="#FEE2E2"
+                  strokeWidth="2"
+                  strokeLinejoin="round"
+                  fill="none"
+                />
+              </svg>
               <div className="absolute inset-0 bg-[#E71D36]/22" />
             </div>
           )}
@@ -473,21 +496,35 @@ export function ExitRiftTracker({
               />
             </div>
           </div>
-          <div className="relative -mt-4 h-36 w-52">
-            <span className="anim-flayer-leg-l absolute left-[12%] top-0 h-36 w-2.5 rounded-full bg-gradient-to-b from-[#090407] via-[#2D0912]/90 to-transparent" />
-            <span
-              className="anim-flayer-leg-l absolute left-[28%] top-0 h-32 w-2 rounded-full bg-gradient-to-b from-[#090407] via-[#1C0A0E]/90 to-transparent"
-              style={{ animationDelay: '0.5s' }}
+          <svg viewBox="0 0 210 140" className="relative -mt-4 h-36 w-52 overflow-visible">
+            <g className="anim-tendril-coil-l">
+              <path
+                d="M80,10 C48,0 16,24 8,66 C4,90 12,116 18,136 C16,110 15,86 24,66 C36,42 58,28 82,22 Z"
+                fill="#1D060D"
+              />
+              <path d="M26,44 C12,42 4,48 0,60 C7,52 15,49 26,51 Z" fill="#2A0710" />
+            </g>
+            <path
+              d="M88,12 C62,24 44,64 46,124 C56,82 70,46 92,24 Z"
+              fill="#110408"
+              className="anim-tendril-writhe-a"
             />
-            <span
-              className="anim-flayer-leg-r absolute right-[28%] top-0 h-32 w-2 rounded-full bg-gradient-to-b from-[#090407] via-[#1C0A0E]/90 to-transparent"
-              style={{ animationDelay: '0.3s' }}
+            <path
+              d="M122,12 C148,24 166,64 164,124 C154,82 140,46 118,24 Z"
+              fill="#110408"
+              className="anim-tendril-writhe-b"
             />
-            <span className="anim-flayer-leg-r absolute right-[12%] top-0 h-36 w-2.5 rounded-full bg-gradient-to-b from-[#090407] via-[#2D0912]/90 to-transparent" />
-          </div>
+            <g className="anim-tendril-coil-r">
+              <path
+                d="M130,10 C162,0 194,24 202,66 C206,90 198,116 192,136 C194,110 195,86 186,66 C174,42 152,28 128,22 Z"
+                fill="#1D060D"
+              />
+              <path d="M184,44 C198,42 206,48 210,60 C203,52 195,49 184,51 Z" fill="#2A0710" />
+            </g>
+          </svg>
         </button>
 
-        {/* Circular Dynamic Characterized Vecna advancing on the Upside Down side! */}
+        {/* Sculpted Miniature Vecna advancing on the Upside Down side! */}
         <button
           type="button"
           onClick={triggerVecnaGrab}
@@ -496,36 +533,38 @@ export function ExitRiftTracker({
           className="absolute bottom-3 z-[21] -translate-x-1/2 cursor-pointer border-0 bg-transparent p-0 transition-[left] duration-700 ease-out"
           style={{
             left: `${vecnaLeftPct}%`,
-            bottom: compact ? 8 : 18,
+            bottom: compact ? 8 : 16,
           }}
         >
-          {/* Reaching crimson vine claws */}
-          <span
+          {/* Dynamic sculpted tapered crimson tendrils emerging from Vecna */}
+          <svg
+            viewBox="0 0 64 42"
             aria-hidden="true"
-            className={`pointer-events-none absolute left-[82%] top-[44%] h-[3.5px] rounded-full bg-gradient-to-r from-[#E71D36] to-[#F59E0B] transition-all duration-300 ${
-              vecnaIsGrabbing ? 'anim-claw-reach w-12' : 'w-4'
+            className={`pointer-events-none absolute left-[68%] top-[24%] overflow-visible transition-all duration-300 ${
+              vecnaIsGrabbing ? 'anim-tendril-lash h-10 w-14 opacity-95' : 'anim-tendril-writhe-a h-7 w-9 opacity-70'
             }`}
-            style={{ boxShadow: '0 0 10px rgba(231,29,54,0.95)' }}
-          />
-          <span
-            aria-hidden="true"
-            className={`pointer-events-none absolute left-[80%] top-[58%] h-[2.5px] rounded-full bg-gradient-to-r from-[#991B1B] to-[#E71D36] transition-all duration-300 ${
-              vecnaIsGrabbing ? 'anim-claw-reach w-10' : 'w-3'
-            }`}
-            style={{ animationDelay: '0.2s' }}
-          />
+          >
+            <path
+              d="M0,22 C14,14 28,22 44,11 C52,6 58,8 63,3 C57,11 50,11 43,17 C29,28 15,21 2,27 Z"
+              fill="#7F1D1D"
+            />
+            <path
+              d="M2,24 C15,17 29,23 44,13 C52,8 57,9 62,4"
+              stroke="#E71D36"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+              fill="none"
+              opacity="0.85"
+            />
+            <path
+              d="M4,29 C18,34 32,22 47,29 C53,32 58,28 61,24 C56,30 51,35 45,33 C30,27 17,37 4,33 Z"
+              fill="#4C0B16"
+            />
+          </svg>
           <VecnaAvatar
             mood={vecnaMood}
-            size={compact ? 48 : 64}
-            label={
-              compact
-                ? undefined
-                : vecnaIsGrabbing
-                  ? 'Grabbing!'
-                  : hasFlayerVictims
-                    ? 'Vecna'
-                    : 'Vecna'
-            }
+            size={compact ? 36 : 48}
+            label={compact ? undefined : vecnaIsGrabbing ? 'Grabbing!' : 'Vecna'}
             interactive={false}
           />
         </button>
@@ -631,12 +670,12 @@ export function ExitRiftTracker({
                 const totalFlayer = hungRunners.length;
                 const spread = compact ? 10 : Math.min(18, totalFlayer > 1 ? 30 / Math.max(1, totalFlayer - 1) : 0);
                 const centered = myFlayerIdx - (totalFlayer - 1) / 2;
-                const maxOffset = compact ? 20 : 28;
+                const maxOffset = compact ? 30 : 38;
                 leftPct = Math.max(
                   10,
                   Math.min(gateLeftPct - 10, flayerLeftPct + Math.max(-maxOffset, Math.min(maxOffset, centered * spread)))
                 );
-                topPct = compact ? 40 : 36 + (myFlayerIdx % 2) * 13;
+                topPct = compact ? 52 : 48 + (myFlayerIdx % 2) * 12;
               } else if (isGrabbed) {
                 const rowCount = compact ? 1 : 2;
                 const lane = idx % rowCount;
@@ -667,39 +706,67 @@ export function ExitRiftTracker({
                     animationDelay: isHungOnFlayer ? `${(idx % 4) * 0.45}s` : undefined,
                   }}
                 >
-                  {/* Mind Flayer shadow tendril tether suspending unsubmitted white-eyed victims */}
+                  {/* Sculpted organic dark-crimson tendrils suspending & wrapping trapped white-eyed victims */}
                   {isHungOnFlayer && (
                     <div
                       aria-hidden="true"
-                      className="anim-flayer-tether pointer-events-none absolute bottom-[64%] left-1/2 -translate-x-1/2"
+                      className="pointer-events-none absolute bottom-[68%] left-1/2 -translate-x-1/2"
                     >
-                      <span
-                        className="block w-[3.5px] rounded-full bg-gradient-to-b from-[#090407] via-[#7F1D1D] to-[#E2E8F0]"
-                        style={{
-                          height: compact ? '48px' : '98px',
-                          boxShadow: '0 0 10px rgba(231,29,54,0.8)',
-                        }}
-                      />
-                      <span
-                        className="absolute -left-2.5 bottom-0 w-[2px] rotate-[16deg] rounded-full bg-gradient-to-b from-[#1C0A0E] via-[#991B1B] to-[#E71D36]"
-                        style={{ height: compact ? '38px' : '74px' }}
-                      />
-                      <span
-                        className="absolute -right-2.5 bottom-0 w-[2px] -rotate-[16deg] rounded-full bg-gradient-to-b from-[#1C0A0E] via-[#991B1B] to-[#E71D36]"
-                        style={{ height: compact ? '38px' : '74px' }}
-                      />
+                      <svg
+                        viewBox="0 0 40 84"
+                        className="anim-tether-sway overflow-visible"
+                        style={{ width: compact ? 22 : 30, height: compact ? 38 : 68 }}
+                      >
+                        <path
+                          d="M20,0 C13,20 26,44 19,68 C17,75 18,80 20,84 C23,80 24,74 22,67 C29,43 17,20 20,0 Z"
+                          fill="#2D0710"
+                        />
+                        <path
+                          d="M19,2 C13,22 25,45 19,70 C17,76 19,81 21,84"
+                          stroke="#991B1B"
+                          strokeWidth="1.6"
+                          strokeLinecap="round"
+                          fill="none"
+                          opacity="0.9"
+                        />
+                        <path
+                          d="M14,56 C7,62 9,74 17,78 C12,73 11,64 16,59 Z"
+                          fill="#4C0B16"
+                        />
+                        <path
+                          d="M26,60 C33,66 31,77 23,80 C28,75 29,67 24,63 Z"
+                          fill="#4C0B16"
+                        />
+                      </svg>
                     </div>
                   )}
 
-                  {/* Hanging vines dropping onto character when grabbed by Vecna */}
+                  {/* Dynamic sculpted organic vines grabbing character when caught by Vecna */}
                   {isGrabbed && (
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute bottom-[62%] left-1/2 -translate-x-1/2"
+                      className="pointer-events-none absolute bottom-[68%] left-1/2 -translate-x-1/2"
                     >
-                      <span className="block h-16 w-[3px] rounded-full bg-gradient-to-b from-[#450A0A] via-[#991B1B] to-[#E71D36]" />
-                      <span className="absolute -left-2 bottom-0 h-14 w-[2px] rotate-12 rounded-full bg-[#E71D36]/90" />
-                      <span className="absolute -right-2 bottom-0 h-14 w-[2px] -rotate-12 rounded-full bg-[#E71D36]/90" />
+                      <svg viewBox="0 0 36 56" className="anim-tether-sway h-12 w-8 overflow-visible">
+                        <path
+                          d="M18,0 C11,16 24,34 17,56 C20,56 22,49 20,42 C26,28 16,14 18,0 Z"
+                          fill="#450A0A"
+                        />
+                        <path
+                          d="M14,38 C6,43 8,53 16,55"
+                          stroke="#E71D36"
+                          strokeWidth="1.6"
+                          strokeLinecap="round"
+                          fill="none"
+                        />
+                        <path
+                          d="M22,40 C30,45 28,54 20,56"
+                          stroke="#E71D36"
+                          strokeWidth="1.6"
+                          strokeLinecap="round"
+                          fill="none"
+                        />
+                      </svg>
                     </div>
                   )}
 
@@ -733,7 +800,7 @@ export function ExitRiftTracker({
                   <CharacterAvatar
                     character={s.avatar_character}
                     mood={mood}
-                    size={compact ? 46 : sessions.length > 14 ? 42 : 54}
+                    size={compact ? 22 : sessions.length > 12 ? 30 : 36}
                     label={compact ? undefined : s.participant_name}
                     interactive={!isHungOnFlayer}
                   />

@@ -37,6 +37,62 @@ export function normalizeSessionRow(s: Partial<ParticipantSession>): Participant
   };
 }
 
+export function parseTeamMembers(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map((m) => String(m ?? '').trim()).filter(Boolean);
+  }
+  if (typeof raw === 'string') {
+    let candidate = raw.trim();
+    if (!candidate) return [];
+    // Handle single- or double-encoded JSON arrays from Supabase text/jsonb columns
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (candidate.startsWith('[') || candidate.startsWith('"[')) {
+        try {
+          const parsed: unknown = JSON.parse(candidate);
+          if (Array.isArray(parsed)) {
+            return parsed.map((m) => String(m ?? '').trim()).filter(Boolean);
+          }
+          if (typeof parsed === 'string') {
+            candidate = parsed.trim();
+            continue;
+          }
+        } catch {
+          break;
+        }
+      }
+      break;
+    }
+    if (candidate.startsWith('{') && candidate.endsWith('}')) {
+      return candidate
+        .slice(1, -1)
+        .split(',')
+        .map((m) => m.trim().replace(/^"(.*)"$/, '$1').trim())
+        .filter(Boolean);
+    }
+    return candidate
+      .split(',')
+      .map((m) => m.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+export function normalizeRosterEntry(raw: Partial<RosterEntry>): RosterEntry {
+  const sourceType =
+    String(raw.source_type ?? 'ONLINE').toUpperCase() === 'ONSPOT' ? 'ONSPOT' : 'ONLINE';
+  return {
+    id: String(raw.id ?? ''),
+    reg_ref: String(raw.reg_ref ?? '').trim(),
+    source_type: sourceType,
+    display_name: String(raw.display_name ?? '').trim(),
+    email: raw.email ? String(raw.email).trim() : null,
+    college: raw.college ? String(raw.college).trim() : null,
+    department: raw.department ? String(raw.department).trim() : null,
+    team_members: parseTeamMembers(raw.team_members),
+    synced_at: raw.synced_at || undefined,
+  };
+}
+
 /**
  * Dynamically selects the most relevant active round:
  * 1. Highest-numbered `live` round (so launching Round 2 immediately takes focus)
@@ -387,7 +443,9 @@ export function loadLocalState(): EventStateSnapshot {
       rounds:
         Array.isArray(parsed.rounds) && parsed.rounds.length > 0 ? parsed.rounds : defaults.rounds,
       questions: Array.isArray(parsed.questions) ? parsed.questions : [],
-      roster: Array.isArray(parsed.roster) ? parsed.roster : [],
+      roster: Array.isArray(parsed.roster)
+        ? (parsed.roster as Array<Partial<RosterEntry>>).map(normalizeRosterEntry)
+        : [],
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
       submissions: Array.isArray(parsed.submissions) ? parsed.submissions : [],
       incidents: Array.isArray(parsed.incidents) ? parsed.incidents : [],
@@ -484,7 +542,9 @@ export async function fetchSupabaseSnapshot(
   return {
     rounds: rounds.length > 0 ? rounds : defaults.rounds,
     questions: (questionsRes.data as RoundQuestion[] | null) || [],
-    roster: (rosterRes.data as RosterEntry[] | null) || [],
+    roster: ((rosterRes.data as Array<Partial<RosterEntry>> | null) || []).map(
+      normalizeRosterEntry
+    ),
     sessions: normalizedSessions,
     submissions: sortedSubs,
     incidents,

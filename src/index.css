@@ -506,6 +506,306 @@
   animation: vecna-throw-arc 0.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* True GPU-composited CSS 3D depth (zero WebGL, lagless on low-end phones & desktops) */
+.stage-3d {
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+@keyframes lunge-3d {
+  0% {
+    transform: perspective(420px) translateZ(0px) scale(1);
+  }
+  32% {
+    transform: perspective(420px) translateZ(46px) scale(1.16) rotateX(-6deg);
+  }
+  65% {
+    transform: perspective(420px) translateZ(14px) scale(0.97) rotateX(3deg);
+  }
+  100% {
+    transform: perspective(420px) translateZ(0px) scale(1);
+  }
+}
+
+@keyframes idle-tilt-3d {
+  0%, 100% {
+    transform: rotateX(4deg) rotateY(-9deg);
+  }
+  50% {
+    transform: rotateX(-5deg) rotateY(9deg);
+  }
+}
+
+@keyframes trance-float-3d {
+  0%, 100% {
+    transform: rotateX(10deg) rotateY(-7deg) translateY(-2px);
+  }
+  50% {
+    transform: rotateX(-4deg) rotateY(7deg) translateY(3px);
+  }
+}
+
+@keyframes flayer-3d-hover {
+  0%, 100% {
+    transform: translateZ(34px) rotateX(4deg) rotateY(-5deg) translateY(0px);
+  }
+  50% {
+    transform: translateZ(44px) rotateX(-4deg) rotateY(5deg) translateY(-6px);
+  }
+}
+
+@keyframes minion-arm-idle-l {
+  0%, 100% {
+    transform: translateZ(16px) rotate(12deg);
+  }
+  50% {
+    transform: translateZ(20px) rotate(28deg);
+  }
+}
+
+@keyframes minion-arm-idle-r {
+  0%, 100% {
+    transform: translateZ(16px) rotate(-14deg);
+  }
+  50% {
+    transform: translateZ(22px) rotate(-38deg);
+  }
+}
+
+@keyframes minion-arm-run-l {
+  0%, 100% {
+    transform: translateZ(20px) rotate(-42deg);
+  }
+  50% {
+    transform: translateZ(16px) rotate(48deg);
+  }
+}
+
+@keyframes minion-arm-run-r {
+  0%, 100% {
+    transform: translateZ(16px) rotate(48deg);
+  }
+  50% {
+    transform: translateZ(20px) rotate(-42deg);
+  }
+}
+
+@keyframes minion-leg-run-l {
+  0%, 100% {
+    transform: translateZ(10px) rotate(26deg) translateY(-1px);
+  }
+  50% {
+    transform: translateZ(14px) rotate(-26deg) translateY(1px);
+  }
+}
+
+@keyframes minion-leg-run-r {
+  0%, 100% {
+    transform: translateZ(14px) rotate(-26deg) translateY(1px);
+  }
+  50% {
+    transform: translateZ(10px) rotate(26deg) translateY(-1px);
+  }
+}
+
+@keyframes minion-cheer-arms {
+  0%, 100% {
+    transform: translateZ(22px) rotate(-138deg);
+  }
+  50% {
+    transform: translateZ(26px) rotate(-158deg);
+  }
+}
+
+@keyframes minion-cheer-arms-r {
+  0%, 100% {
+    transform: translateZ(22px) rotate(138deg);
+  }
+  50% {
+    transform: translateZ(26px) rotate(158deg);
+  }
+}
+
+@keyframes minion-dangle-limb {
+  0%, 100% {
+    transform: translateZ(12px) rotate(-8deg);
+  }
+  50% {
+    transform: translateZ(14px) rotate(9deg);
+  }
+}
+
+@keyframes vecna-claw-reach-3d {
+  0%, 100% {
+    transform: translateZ(24px) rotate(-18deg) scaleY(1);
+  }
+  50% {
+    transform: translateZ(34px) rotate(-42deg) scaleY(1.12);
+  }
+}
+
+.anim-3d-lunge {
+  animation: lunge-3d 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.anim-3d-trance {
+  animation: trance-float-3d 4.6s ease-in-out infinite;
+}
+
+.anim-3d-flayer-head {
+  animation: flayer-3d-hover 4.4s ease-in-out infinite;
+}
+
+.anim-minion-arm-idle-l {
+  transform-origin: top center;
+  animation: minion-arm-idle-l 2.6s ease-in-out infinite;
+}
+
+.anim-minion-arm-idle-r {
+  transform-origin: top center;
+  animation: minion-arm-idle-r 2.6s ease-in-out infinite;
+}
+
+.anim-minion-arm-run-l {
+  transform-origin: top center;
+  animation: minion-arm-run-l 0.36s ease-in-out infinite;
+}
+
+.anim-minion-arm-run-r {
+  transform-origin: top center;
+  animation: minion-arm-run-r 0.36s ease-in-out infinite;
+}
+
+.anim-minion-leg-run-l {
+  transform-origin: top center;
+  animation: minion-leg-run-l 0.36s ease-in-out infinite;
+}
+
+.anim-minion-leg-run-r {
+  transform-origin: top center;
+  animation: minion-leg-run-r 0.36s ease-in-out infinite;
+}
+
+.anim-minion-cheer-l {
+  transform-origin: top center;
+  animation: minion-cheer-arms 0.65s ease-in-out infinite;
+}
+
+.anim-minion-cheer-r {
+  transform-origin: top center;
+  animation: minion-cheer-arms-r 0.65s ease-in-out infinite;
+}
+
+.anim-minion-dangle {
+  transform-origin: top center;
+  animation: minion-dangle-limb 2.2s ease-in-out infinite;
+}
+
+.anim-vecna-claw-3d {
+  transform-origin: top center;
+  animation: vecna-claw-reach-3d 1.4s ease-in-out infinite;
+}
+
+@keyframes tendril-coil-l {
+  0%, 100% {
+    transform: rotate(-5deg) scale(1);
+  }
+  50% {
+    transform: rotate(9deg) scale(1.06, 0.96);
+  }
+}
+
+@keyframes tendril-coil-r {
+  0%, 100% {
+    transform: rotate(5deg) scale(1);
+  }
+  50% {
+    transform: rotate(-9deg) scale(1.06, 0.96);
+  }
+}
+
+@keyframes tendril-writhe-a {
+  0%, 100% {
+    transform: rotate(-6deg) skewX(-3deg) scaleY(1);
+  }
+  33% {
+    transform: rotate(7deg) skewX(4deg) scaleY(1.06);
+  }
+  66% {
+    transform: rotate(-2deg) skewX(-2deg) scaleY(0.95);
+  }
+}
+
+@keyframes tendril-writhe-b {
+  0%, 100% {
+    transform: rotate(7deg) skewX(3deg) scaleY(1.02);
+  }
+  40% {
+    transform: rotate(-8deg) skewX(-4deg) scaleY(0.94);
+  }
+  75% {
+    transform: rotate(3deg) skewX(2deg) scaleY(1.07);
+  }
+}
+
+@keyframes tendril-lash {
+  0%, 100% {
+    transform: rotate(-8deg) scaleX(0.95);
+  }
+  45% {
+    transform: rotate(12deg) scaleX(1.16);
+  }
+  75% {
+    transform: rotate(-3deg) scaleX(1.04);
+  }
+}
+
+@keyframes tether-sway {
+  0%, 100% {
+    transform: skewX(-4deg) scaleY(1);
+  }
+  50% {
+    transform: skewX(5deg) scaleY(1.04);
+  }
+}
+
+.anim-tendril-coil-l {
+  transform-origin: bottom right;
+  animation: tendril-coil-l 2.4s ease-in-out infinite;
+}
+
+.anim-tendril-coil-r {
+  transform-origin: bottom left;
+  animation: tendril-coil-r 2.4s ease-in-out infinite;
+}
+
+.anim-tendril-writhe-a {
+  transform-origin: 48% 60%;
+  animation: tendril-writhe-a 2.1s ease-in-out infinite;
+}
+
+.anim-tendril-writhe-b {
+  transform-origin: 52% 60%;
+  animation: tendril-writhe-b 2.6s ease-in-out infinite;
+}
+
+.anim-tendril-lash {
+  transform-origin: left center;
+  animation: tendril-lash 1.25s ease-in-out infinite;
+}
+
+.anim-tether-sway {
+  transform-origin: top center;
+  animation: tether-sway 2.3s ease-in-out infinite;
+}
+
+/* Gentle automatic 3D parallax sway on touch screens (no cursor required) */
+@media (hover: none) and (pointer: coarse) {
+  .anim-3d-touch-sway {
+    animation: idle-tilt-3d 5.5s ease-in-out infinite;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .anim-bob,
   .anim-sweat,
@@ -539,7 +839,27 @@
   .anim-flayer-hang,
   .anim-trapped-eyes,
   .anim-flayer-tether,
-  .anim-vecna-throw {
+  .anim-vecna-throw,
+  .anim-3d-lunge,
+  .anim-3d-trance,
+  .anim-3d-flayer-head,
+  .anim-3d-touch-sway,
+  .anim-minion-arm-idle-l,
+  .anim-minion-arm-idle-r,
+  .anim-minion-arm-run-l,
+  .anim-minion-arm-run-r,
+  .anim-minion-leg-run-l,
+  .anim-minion-leg-run-r,
+  .anim-minion-cheer-l,
+  .anim-minion-cheer-r,
+  .anim-minion-dangle,
+  .anim-vecna-claw-3d,
+  .anim-tendril-coil-l,
+  .anim-tendril-coil-r,
+  .anim-tendril-writhe-a,
+  .anim-tendril-writhe-b,
+  .anim-tendril-lash,
+  .anim-tether-sway {
     animation: none !important;
   }
 }

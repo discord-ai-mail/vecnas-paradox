@@ -22,6 +22,7 @@ import {
   getRoundAccessState,
   getSavedMySessionId,
   loadLocalState,
+  normalizeRosterEntry,
   normalizeSessionRow,
   pickPreferredRound,
   saveLocalState,
@@ -159,6 +160,9 @@ export default function App() {
         void load();
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'event_incidents' }, () => {
+        void load();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'roster_cache' }, () => {
         void load();
       })
       .subscribe();
@@ -357,6 +361,24 @@ export default function App() {
     navigate('portal');
   }, [navigate]);
 
+  const handleRefreshRoster = useCallback(async (): Promise<RosterEntry[]> => {
+    if (!liveSupabase) return state.roster;
+    const client = getEventClient(config);
+    if (!client) return state.roster;
+    try {
+      const { data, error } = await client
+        .from('roster_cache')
+        .select('*')
+        .order('display_name', { ascending: true });
+      if (error || !Array.isArray(data)) return state.roster;
+      const freshRoster = (data as Array<Partial<RosterEntry>>).map(normalizeRosterEntry);
+      commitState((prev) => ({ ...prev, roster: freshRoster }));
+      return freshRoster;
+    } catch {
+      return state.roster;
+    }
+  }, [liveSupabase, config, state.roster, commitState]);
+
   const handleVerifyDeskEntry = useCallback(
     async (params: {
       name: string;
@@ -373,10 +395,11 @@ export default function App() {
         if (entry.email && qEmail && entry.email.trim().toLowerCase() === qEmail) {
           return true;
         }
+        const members = Array.isArray(entry.team_members) ? entry.team_members : [];
         const nameMatch =
           entry.display_name.trim().toLowerCase() === qName ||
           entry.display_name.trim().toLowerCase().includes(qName) ||
-          entry.team_members.some((m) => m.trim().toLowerCase().includes(qName));
+          members.some((m) => m.trim().toLowerCase().includes(qName));
         if (!nameMatch) return false;
 
         // If the roster entry carries college/department info, verify it aligns
@@ -399,24 +422,17 @@ export default function App() {
 
       // 2. Refresh read-only from Event Supabase roster_cache in case Admin Desk just synced
       if (liveSupabase) {
-        const client = getEventClient(config);
-        if (client) {
-          const { data } = await client.from('roster_cache').select('*');
-          if (Array.isArray(data) && data.length > 0) {
-            const freshRoster = data as RosterEntry[];
-            commitState((prev) => ({ ...prev, roster: freshRoster }));
-            const freshMatches = freshRoster.filter(matchesCandidate);
-            if (freshMatches.length > 0) {
-              return freshMatches.find((r) => r.source_type === 'ONSPOT') || freshMatches[0];
-            }
-          }
+        const freshRoster = await handleRefreshRoster();
+        const freshMatches = freshRoster.filter(matchesCandidate);
+        if (freshMatches.length > 0) {
+          return freshMatches.find((r) => r.source_type === 'ONSPOT') || freshMatches[0];
         }
       }
 
       // No confirmed registration found — do NOT create unverified walk-in rows
       return null;
     },
-    [state.roster, liveSupabase, config, commitState]
+    [state.roster, liveSupabase, handleRefreshRoster]
   );
 
   const handleEnterArena = useCallback(
@@ -799,21 +815,80 @@ export default function App() {
         };
       }
 
-      const payload = entries.map((e) => ({
-        reg_ref: e.reg_ref,
-        source_type: e.source_type,
-        display_name: e.display_name,
-        email: e.email,
-        college: e.college,
-        team_members: e.team_members,
-      }));
+      // Deduplicate by reg_ref so Postgres ON CONFLICT never aborts the entire batch
+      const dedupedByRef = new Map<
+        string,
+        {
+          reg_ref: string;
+          source_type: 'ONLINE' | 'ONSPOT';
+          display_name: string;
+          email: string | null;
+          college: string | null;
+          team_members: string[];
+        }
+      >();
+      for (const e of entries) {
+        const ref = String(e.reg_ref ?? '').trim();
+        if (!ref) continue;
+        dedupedByRef.set(ref.toUpperCase(), {
+          reg_ref: ref,
+          source_type: e.source_type === 'ONSPOT' ? 'ONSPOT' : 'ONLINE',
+          display_name: String(e.display_name ?? ref).trim() || ref,
+          email: e.email ? String(e.email).trim() : null,
+          college: e.college ? String(e.college).trim() : null,
+          team_members: Array.isArray(e.team_members) ? e.team_members : [],
+        });
+      }
+      const payload = Array.from(dedupedByRef.values());
 
-      const { data: upsertedRows, error: upsertError } = await client
-        .from('roster_cache')
-        .upsert(payload, { onConflict: 'reg_ref' })
-        .select('*');
+      if (payload.length === 0) {
+        return {
+          savedToSupabase: true,
+          count: 0,
+        };
+      }
 
-      if (upsertError) {
+      const upsertedRows: Array<Partial<RosterEntry>> = [];
+      let upsertError: { message: string } | null = null;
+      const failedRefs: string[] = [];
+
+      // Upsert in chunks of 100 rows so large rosters never hit request limits
+      for (let i = 0; i < payload.length; i += 100) {
+        const chunk = payload.slice(i, i + 100);
+        const { data: chunkRows, error: chunkErr } = await client
+          .from('roster_cache')
+          .upsert(chunk, { onConflict: 'reg_ref' })
+          .select('*');
+
+        if (!chunkErr) {
+          upsertedRows.push(...((chunkRows as Array<Partial<RosterEntry>> | null) || []));
+          continue;
+        }
+
+        // If a batch fails for non-auth reasons, retry row-by-row so valid rows still store
+        const isAuthOrRlsError = /row-level security|permission denied|jwt|unauthorized/i.test(
+          chunkErr.message
+        );
+        if (isAuthOrRlsError) {
+          upsertError = chunkErr;
+          break;
+        }
+
+        for (const row of chunk) {
+          const { data: singleRow, error: singleErr } = await client
+            .from('roster_cache')
+            .upsert(row, { onConflict: 'reg_ref' })
+            .select('*');
+          if (singleErr) {
+            failedRefs.push(`${row.reg_ref} (${singleErr.message})`);
+            upsertError = singleErr;
+          } else if (Array.isArray(singleRow)) {
+            upsertedRows.push(...(singleRow as Array<Partial<RosterEntry>>));
+          }
+        }
+      }
+
+      if (upsertError && upsertedRows.length === 0) {
         let authHint = '';
         try {
           const { data: eventSess } = await client.auth.getSession();
@@ -846,19 +921,30 @@ export default function App() {
         .select('*')
         .order('display_name', { ascending: true });
 
-      const finalRows =
+      const finalRows = (
         !readBackError && Array.isArray(freshRoster)
-          ? (freshRoster as RosterEntry[])
-          : ((upsertedRows as RosterEntry[] | null) || entries);
+          ? (freshRoster as Array<Partial<RosterEntry>>)
+          : upsertedRows.length > 0
+            ? upsertedRows
+            : entries
+      ).map(normalizeRosterEntry);
 
       commitState((prev) => ({ ...prev, roster: finalRows }));
       await appendIncident(
         'sync',
-        `Roster saved to Supabase: ${upsertedRows?.length ?? entries.length} entries synced`
+        `Roster saved to Supabase: ${upsertedRows.length} synced${
+          failedRefs.length > 0 ? `, ${failedRefs.length} failed` : ''
+        }`
       );
       return {
-        savedToSupabase: true,
-        count: upsertedRows?.length ?? entries.length,
+        savedToSupabase: upsertedRows.length > 0,
+        count: upsertedRows.length,
+        error:
+          failedRefs.length > 0
+            ? `Saved ${upsertedRows.length}/${payload.length} rows. Failed: ${failedRefs
+                .slice(0, 5)
+                .join('; ')}`
+            : undefined,
       };
     },
     [commitState, liveSupabase, config, appendIncident]
@@ -1110,6 +1196,7 @@ export default function App() {
           rounds={state.rounds}
           sessions={state.sessions}
           nowMs={nowMs}
+          onRefreshRoster={handleRefreshRoster}
           onVerifyDeskEntry={handleVerifyDeskEntry}
           onEnterArena={handleEnterArena}
           onResumeSession={handleResumeSession}
@@ -1152,8 +1239,8 @@ export default function App() {
 
       {view === 'admin' && (
         <StaffAuthGate
-          title="Head Command Center"
-          subtitle="Sign in with your authorized AF2K27 Event-Head account to manage rounds, questions, and live event monitoring."
+          title="Head Login"
+          subtitle="Sign in with Event-Head Login"
           onReturnPortal={() => navigate('portal')}
         >
           {({ user, onSignOut }) => (
@@ -1184,7 +1271,7 @@ export default function App() {
       {view === 'projector' && (
         <StaffAuthGate
           title="Stage Projector Display"
-          subtitle="Authorized Event-Head sign-in is required to display live stage telemetry and participant progress."
+          subtitle="Sign in with Event-Head Login to display live stage telemetry and participant progress."
           onReturnPortal={() => navigate('portal')}
         >
           {() => (

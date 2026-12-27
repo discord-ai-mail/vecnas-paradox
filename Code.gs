@@ -13,7 +13,7 @@
 
 var ROOT_FOLDER_NAME = 'Vecnas_Paradox_Responses';
 var SPREADSHEET_NAME = 'Vecnas_Paradox_Submissions_AF2K27';
-var MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB safety limit
+var MAX_FILE_BYTES = 5000 * 1024 * 1024; 
 
 function getOrCreateFolder_(parent, name) {
   var existing = parent ? parent.getFoldersByName(name) : DriveApp.getFoldersByName(name);

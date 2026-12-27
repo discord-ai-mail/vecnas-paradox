@@ -104,7 +104,7 @@ export function ProjectorView({
           </span>
           <span aria-hidden="true">·</span>
           <span className="font-mono text-[#94A3B8]">
-            AF2K27 · Round {activeRound?.round_number ?? 1}
+            Round {activeRound?.round_number ?? 1}
           </span>
         </div>
 

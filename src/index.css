@@ -1,0 +1,564 @@
+@import "tailwindcss";
+
+@theme {
+  --color-void: #050508;
+  --color-surface: #0a101a;
+  --color-surface-elevated: #101927;
+  --color-crimson: #e71d36;
+  --color-cyan: #00f0ff;
+  --color-amber-rift: #f59e0b;
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html {
+    background-color: #050508;
+    color: #f8fafc;
+    font-family: "Inter", system-ui, sans-serif;
+    scroll-behavior: smooth;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: "Space Grotesk", system-ui, sans-serif;
+    text-wrap: balance;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Compositor-only avatar & rift animations */
+@keyframes avatar-bob {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes avatar-sweat-shake {
+  0%, 100% {
+    transform: translateX(0px) translateY(0px);
+  }
+  25% {
+    transform: translateX(-1.5px) translateY(-2px);
+  }
+  75% {
+    transform: translateX(1.5px) translateY(-1px);
+  }
+}
+
+@keyframes avatar-sprint {
+  0%, 100% {
+    transform: translateY(0px) rotate(-2deg) scale(1);
+  }
+  50% {
+    transform: translateY(-5px) rotate(3deg) scale(1.03);
+  }
+}
+
+@keyframes avatar-glitch {
+  0%, 92%, 100% {
+    transform: translate(0px, 0px);
+    opacity: 1;
+  }
+  94% {
+    transform: translate(-3px, 1px);
+    opacity: 0.8;
+  }
+  96% {
+    transform: translate(3px, -1px);
+    opacity: 0.9;
+  }
+  98% {
+    transform: translate(-2px, -1px);
+    opacity: 0.72;
+  }
+}
+
+@keyframes portal-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ticker-scroll {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes pendulum-swing {
+  0%, 100% {
+    transform: rotate(-11deg);
+  }
+  50% {
+    transform: rotate(11deg);
+  }
+}
+
+@keyframes sweat-drop {
+  0% {
+    transform: translateY(0px);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(10px);
+    opacity: 0;
+  }
+}
+
+@keyframes vine-pulse {
+  0%, 100% {
+    opacity: 0.75;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+}
+
+.anim-bob {
+  animation: avatar-bob 3.2s ease-in-out infinite;
+}
+
+.anim-sweat {
+  animation: avatar-sweat-shake 1.6s ease-in-out infinite;
+}
+
+.anim-sprint {
+  animation: avatar-sprint 0.42s ease-in-out infinite;
+}
+
+.anim-glitch {
+  animation: avatar-glitch 2.4s steps(1, end) infinite;
+}
+
+.anim-portal-spin {
+  animation: portal-spin 10s linear infinite;
+}
+
+.anim-ticker {
+  animation: ticker-scroll 28s linear infinite;
+}
+
+.anim-pendulum {
+  transform-origin: 60px 64px;
+  animation: pendulum-swing 2s ease-in-out infinite;
+}
+
+.anim-sweat-drop {
+  animation: sweat-drop 1.4s ease-in infinite;
+}
+
+.anim-vine-pulse {
+  animation: vine-pulse 3s ease-in-out infinite;
+}
+
+@keyframes face-blink {
+  0%, 44%, 48%, 92%, 96%, 100% {
+    transform: scaleY(1);
+  }
+  46%, 94% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes face-pop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.12) translateY(-3px);
+  }
+  65% {
+    transform: scale(0.96) translateY(1px);
+  }
+  100% {
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes face-sparkle {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+.anim-eye-blink {
+  animation: face-blink 4.8s ease-in-out infinite;
+}
+
+.anim-face-pop {
+  animation: face-pop 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.anim-face-sparkle {
+  animation: face-sparkle 1.8s ease-in-out infinite;
+}
+
+@keyframes gate-breathe {
+  0%, 100% {
+    transform: scaleX(1) scaleY(1);
+    opacity: 0.9;
+  }
+  50% {
+    transform: scaleX(1.08) scaleY(1.02);
+    opacity: 1;
+  }
+}
+
+@keyframes gate-pulse-ring {
+  0%, 100% {
+    transform: scale(0.96);
+    opacity: 0.4;
+  }
+  50% {
+    transform: scale(1.05);
+    opacity: 0.85;
+  }
+}
+
+@keyframes mind-flayer-drift {
+  0%, 100% {
+    transform: scale(1.04) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.08) translate3d(-1.2%, -0.8%, 0);
+  }
+}
+
+@keyframes vecna-eye-glow {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+
+@keyframes clock-hand-sweep {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.anim-gate-breathe {
+  animation: gate-breathe 2.8s ease-in-out infinite;
+}
+
+.anim-gate-ring {
+  animation: gate-pulse-ring 3.2s ease-in-out infinite;
+}
+
+.anim-flayer-drift {
+  animation: mind-flayer-drift 18s ease-in-out infinite;
+}
+
+.anim-vecna-eyes {
+  animation: vecna-eye-glow 2.4s ease-in-out infinite;
+}
+
+.anim-clock-minute {
+  transform-origin: center bottom;
+  animation: clock-hand-sweep 24s linear infinite;
+}
+
+.anim-clock-hour {
+  transform-origin: center bottom;
+  animation: clock-hand-sweep 144s linear infinite;
+}
+
+@keyframes flayer-leg-sway-l {
+  0%, 100% {
+    transform: rotate(-18deg) scaleY(1);
+  }
+  50% {
+    transform: rotate(-28deg) scaleY(1.06);
+  }
+}
+
+@keyframes flayer-leg-sway-r {
+  0%, 100% {
+    transform: rotate(18deg) scaleY(1);
+  }
+  50% {
+    transform: rotate(28deg) scaleY(1.06);
+  }
+}
+
+@keyframes gate-slam-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-5px); }
+  40% { transform: translateX(5px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(3px); }
+}
+
+@keyframes vecna-pulse {
+  0%, 100% { transform: scale(1) translateY(0px); }
+  50% { transform: scale(1.03) translateY(-4px); }
+}
+
+@keyframes spore-drift {
+  0% { transform: translate3d(0, 12px, 0); opacity: 0; }
+  20% { opacity: 0.9; }
+  80% { opacity: 0.7; }
+  100% { transform: translate3d(10px, -85px, 0); opacity: 0; }
+}
+
+@keyframes bolt-flash {
+  0%, 100% { opacity: 0; }
+  15%, 35% { opacity: 1; }
+  50% { opacity: 0.2; }
+  70% { opacity: 0.9; }
+}
+
+.anim-flayer-leg-l {
+  transform-origin: top center;
+  animation: flayer-leg-sway-l 3.6s ease-in-out infinite;
+}
+
+.anim-flayer-leg-r {
+  transform-origin: top center;
+  animation: flayer-leg-sway-r 3.6s ease-in-out infinite;
+}
+
+.anim-gate-slam {
+  animation: gate-slam-shake 0.36s ease-out;
+}
+
+.anim-vecna-float {
+  animation: vecna-pulse 4.2s ease-in-out infinite;
+}
+
+.anim-spore-drift {
+  animation: spore-drift 6.5s linear infinite;
+}
+
+.anim-bolt-flash {
+  animation: bolt-flash 0.55s ease-out;
+}
+
+@keyframes soul-pull-orb {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(-44px, -6px, 0) scale(0.45);
+    opacity: 0;
+  }
+}
+
+@keyframes hanging-sway {
+  0%, 100% {
+    transform: translate(-50%, -50%) rotate(-5deg) translateY(-4px);
+  }
+  50% {
+    transform: translate(-50%, -50%) rotate(5deg) translateY(-10px);
+  }
+}
+
+@keyframes escape-burst {
+  0% {
+    transform: translate(-50%, -50%) scale(0.4);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.6);
+    opacity: 0;
+  }
+}
+
+@keyframes claw-reach {
+  0%, 100% {
+    transform: scaleX(1) rotate(0deg);
+  }
+  50% {
+    transform: scaleX(1.28) rotate(-4deg);
+  }
+}
+
+@keyframes gate-flare {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+.anim-soul-orb {
+  animation: soul-pull-orb 1.25s ease-in-out infinite;
+}
+
+.anim-hanging-sway {
+  animation: hanging-sway 2.2s ease-in-out infinite;
+}
+
+.anim-escape-burst {
+  animation: escape-burst 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.anim-claw-reach {
+  transform-origin: left center;
+  animation: claw-reach 1.1s ease-in-out infinite;
+}
+
+.anim-gate-flare {
+  animation: gate-flare 0.55s ease-out forwards;
+}
+
+@keyframes flayer-hang-sway {
+  0%, 100% {
+    transform: translate(-50%, -50%) rotate(-6deg) translateY(0px);
+  }
+  50% {
+    transform: translate(-50%, -50%) rotate(6deg) translateY(4px);
+  }
+}
+
+@keyframes trapped-eye-pulse {
+  0%, 100% {
+    opacity: 0.92;
+    box-shadow: 0 0 8px rgba(248, 250, 252, 0.85), 0 0 14px rgba(226, 232, 240, 0.55);
+  }
+  50% {
+    opacity: 1;
+    box-shadow: 0 0 13px rgba(255, 255, 255, 1), 0 0 22px rgba(226, 232, 240, 0.85);
+  }
+}
+
+@keyframes flayer-tether-pulse {
+  0%, 100% {
+    opacity: 0.78;
+    transform: scaleX(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scaleX(1.25);
+  }
+}
+
+@keyframes vecna-throw-arc {
+  0% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.15);
+  }
+}
+
+.anim-flayer-hang {
+  animation: flayer-hang-sway 3.8s ease-in-out infinite;
+}
+
+.anim-trapped-eyes {
+  animation: trapped-eye-pulse 3.4s ease-in-out infinite;
+}
+
+.anim-flayer-tether {
+  animation: flayer-tether-pulse 2.6s ease-in-out infinite;
+}
+
+.anim-vecna-throw {
+  animation: vecna-throw-arc 0.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-bob,
+  .anim-sweat,
+  .anim-sprint,
+  .anim-glitch,
+  .anim-portal-spin,
+  .anim-ticker,
+  .anim-pendulum,
+  .anim-sweat-drop,
+  .anim-vine-pulse,
+  .anim-eye-blink,
+  .anim-face-pop,
+  .anim-face-sparkle,
+  .anim-gate-breathe,
+  .anim-gate-ring,
+  .anim-flayer-drift,
+  .anim-vecna-eyes,
+  .anim-clock-minute,
+  .anim-clock-hour,
+  .anim-flayer-leg-l,
+  .anim-flayer-leg-r,
+  .anim-gate-slam,
+  .anim-vecna-float,
+  .anim-spore-drift,
+  .anim-bolt-flash,
+  .anim-soul-orb,
+  .anim-hanging-sway,
+  .anim-escape-burst,
+  .anim-claw-reach,
+  .anim-gate-flare,
+  .anim-flayer-hang,
+  .anim-trapped-eyes,
+  .anim-flayer-tether,
+  .anim-vecna-throw {
+    animation: none !important;
+  }
+}
+
+/* Restrained dark scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #050508;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #1c273a;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #2b3a54;
+}

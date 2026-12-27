@@ -1,0 +1,6 @@
+{
+  "name": "Vecna's Paradox — AF2K27",
+  "description": "Flagship interactive two-round event platform for AF2K27 with dual-Supabase sync, mood-reactive lobbies, live countdown arena, Head Admin command center, and stage projector mode.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

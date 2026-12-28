@@ -1140,7 +1140,7 @@ export function FrostDioramaOverlay({
 
       {/* Bottom Bar: Seasonal Preview Switcher + Celebrate Action + Return Button */}
       <div className="pointer-events-none fixed inset-x-0 bottom-3.5 z-30 flex flex-wrap items-center justify-center gap-2 px-4">
-        {/* <button
+        <button
           type="button"
           data-interactive-actor="true"
           onClick={triggerSeasonalCelebration}
@@ -1161,7 +1161,7 @@ export function FrostDioramaOverlay({
               : season.id === 'christmas'
                 ? 'Snow Flurry'
                 : 'Spark'}
-        </button> */}
+        </button> 
 
         <div
           data-interactive-actor="true"

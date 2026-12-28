@@ -1,17 +1,67 @@
 import { isValidHttpUrl } from './config';
 import type { SubmissionRecord } from '../types/event';
 
+export interface DriveLinks {
+  spreadsheetUrl?: string;
+  folderUrl?: string;
+  updatedAt?: string;
+}
+
 export interface DriveSyncResponse {
   ok: boolean;
   syncedIds: string[];
   fileUrlsById?: Record<string, string[]>;
+  errorsById?: Record<string, string>;
   spreadsheetUrl?: string;
   folderUrl?: string;
   failedCount?: number;
   error?: string;
 }
 
-const MAX_SINGLE_FILE_BASE64_CHARS = 7 * 1024 * 1024; // ~5 MB binary
+const DRIVE_LINKS_KEY = 'vecnas_paradox_drive_links_v1';
+const MAX_SINGLE_FILE_BASE64_CHARS = Math.floor(4.35 * 1024 * 1024); // ~3.2 MB binary (safe for serverless JSON cap)
+const RESUMABLE_CHUNK_BYTES = 8 * 1024 * 1024; // 8 MB chunks (multiple of 256 KB required by Drive API)
+
+export function loadDriveLinks(): DriveLinks {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(DRIVE_LINKS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as DriveLinks;
+    return {
+      spreadsheetUrl:
+        parsed.spreadsheetUrl && isValidHttpUrl(parsed.spreadsheetUrl)
+          ? parsed.spreadsheetUrl
+          : undefined,
+      folderUrl:
+        parsed.folderUrl && isValidHttpUrl(parsed.folderUrl) ? parsed.folderUrl : undefined,
+      updatedAt: parsed.updatedAt,
+    };
+  } catch {
+    return {};
+  }
+}
+
+export function saveDriveLinks(next: DriveLinks): DriveLinks {
+  const prev = loadDriveLinks();
+  const merged: DriveLinks = {
+    spreadsheetUrl:
+      next.spreadsheetUrl && isValidHttpUrl(next.spreadsheetUrl)
+        ? next.spreadsheetUrl
+        : prev.spreadsheetUrl,
+    folderUrl:
+      next.folderUrl && isValidHttpUrl(next.folderUrl) ? next.folderUrl : prev.folderUrl,
+    updatedAt: new Date().toISOString(),
+  };
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(DRIVE_LINKS_KEY, JSON.stringify(merged));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  return merged;
+}
 
 function stripDataUrlPrefix(raw: string): string {
   const str = String(raw || '').trim();
@@ -20,6 +70,10 @@ function stripDataUrlPrefix(raw: string): string {
     return str.slice(commaIdx + 1).trim();
   }
   return str;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
 export function validateDriveWebhookUrl(rawUrl: string): string | null {
@@ -42,7 +96,7 @@ export function validateDriveWebhookUrl(rawUrl: string): string | null {
 function serializeSubmissionForDrive(sub: SubmissionRecord) {
   const files = sub.file_payloads
     ? Object.values(sub.file_payloads)
-        .filter((f) => Boolean(f && f.base64 && f.name))
+        .filter((f) => Boolean(f && !f.isLargeDirect && f.base64 && f.name))
         .map((f) => ({
           name: f.name,
           mimeType: f.mimeType || 'application/octet-stream',
@@ -50,6 +104,18 @@ function serializeSubmissionForDrive(sub: SubmissionRecord) {
         }))
         .filter((f) => f.base64.length > 0 && f.base64.length <= MAX_SINGLE_FILE_BASE64_CHARS)
     : [];
+
+  const combinedUrls = new Set<string>();
+  for (const u of sub.file_urls || []) {
+    if (u && isValidHttpUrl(u)) combinedUrls.add(u.trim());
+  }
+  if (sub.file_payloads) {
+    for (const f of Object.values(sub.file_payloads)) {
+      if (f?.driveFileUrl && isValidHttpUrl(f.driveFileUrl)) {
+        combinedUrls.add(f.driveFileUrl.trim());
+      }
+    }
+  }
 
   return {
     id: sub.id,
@@ -61,7 +127,8 @@ function serializeSubmissionForDrive(sub: SubmissionRecord) {
     escape_status: sub.escape_status ?? '',
     time_taken_seconds: Number(sub.time_taken_seconds || 0),
     answers: sub.answers ?? {},
-    file_urls: Array.isArray(sub.file_urls) ? sub.file_urls : [],
+    file_urls: Array.from(combinedUrls),
+    external_links: sub.external_links ?? {},
     files,
     submitted_at: sub.submitted_at || new Date().toISOString(),
   };
@@ -72,7 +139,7 @@ function explainDriveHttpError(status: number, bodyText: string): string {
   const snippet = trimmed ? ` (${trimmed.slice(0, 120)})` : '';
 
   if (status === 400) {
-    return `Drive returned 400 Bad Request — verify Code.gs is deployed as a Web App ("Execute as: Me", "Who has access: Anyone"), the URL ends in /exec, and the payload is under 5 MB${snippet}`;
+    return `Drive returned 400 Bad Request — verify Code.gs is deployed as a Web App ("Execute as: Me", "Who has access: Anyone") ending in /exec${snippet}`;
   }
   if (status === 401 || status === 403) {
     return `Drive access denied (${status}). Re-deploy Code.gs with "Who has access: Anyone".`;
@@ -83,53 +150,31 @@ function explainDriveHttpError(status: number, bodyText: string): string {
   return `Drive webhook responded with status ${status}${snippet}.`;
 }
 
-async function parseDirectJson(
-  response: Response
+interface WebhookJsonPayload {
+  ok?: boolean;
+  retryable?: boolean;
+  error?: string;
+  uploadUrl?: string;
+  fileName?: string;
+  spreadsheet_url?: string;
+  folder_url?: string;
+  results?: Array<{ id?: string; synced?: boolean; file_urls?: string[] }>;
+}
+
+async function postJsonToWebhook(
+  webhookUrl: string,
+  payload: Record<string, unknown>
 ): Promise<{
   ok: boolean;
+  retryable?: boolean;
   error?: string;
+  uploadUrl?: string;
+  fileName?: string;
   spreadsheet_url?: string;
   folder_url?: string;
   results?: Array<{ id?: string; synced?: boolean; file_urls?: string[] }>;
 }> {
-  const text = await response.text();
-  if (!response.ok) {
-    return { ok: false, error: explainDriveHttpError(response.status, text) };
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (text.trim().startsWith('<')) {
-      return {
-        ok: false,
-        error:
-          'Google returned an HTML page instead of JSON. Re-deploy Code.gs as Web App with "Who has access: Anyone" and use the /exec URL.',
-      };
-    }
-    return { ok: false, error: 'Unexpected non-JSON response from Drive webhook.' };
-  }
-}
-
-async function postSingleSubmission(
-  webhookUrl: string,
-  sub: SubmissionRecord
-): Promise<{
-  ok: boolean;
-  fileUrls?: string[];
-  spreadsheetUrl?: string;
-  folderUrl?: string;
-  error?: string;
-}> {
-  const payload = { submissions: [serializeSubmissionForDrive(sub)] };
-
-  // Prefer server-side proxy (/api/drive-sync) to completely avoid browser CORS / Failed to fetch errors
-  let json: {
-    ok?: boolean;
-    error?: string;
-    spreadsheet_url?: string;
-    folder_url?: string;
-    results?: Array<{ id?: string; synced?: boolean; file_urls?: string[] }>;
-  } | null = null;
+  let json: WebhookJsonPayload | null = null;
 
   try {
     const proxyRes = await fetch('/api/drive-sync', {
@@ -138,13 +183,14 @@ async function postSingleSubmission(
       body: JSON.stringify({ webhookUrl: webhookUrl.trim(), payload }),
     });
     if (proxyRes.status !== 404) {
-      json = (await proxyRes.json()) as typeof json;
+      json = (await proxyRes.json()) as WebhookJsonPayload;
     }
   } catch {
     // Fall back to direct fetch below if proxy is unavailable (e.g. static hosting)
   }
 
-  if (!json) {
+  let parsed: WebhookJsonPayload | null = json;
+  if (!parsed) {
     const response = await fetch(webhookUrl.trim(), {
       method: 'POST',
       redirect: 'follow',
@@ -153,28 +199,193 @@ async function postSingleSubmission(
       },
       body: JSON.stringify(payload),
     });
-    json = await parseDirectJson(response);
+    const text = await response.text();
+    if (!response.ok) {
+      return { ok: false, error: explainDriveHttpError(response.status, text) };
+    }
+    try {
+      parsed = JSON.parse(text) as WebhookJsonPayload;
+    } catch {
+      if (text.trim().startsWith('<')) {
+        return {
+          ok: false,
+          error:
+            'Google returned an HTML page instead of JSON. Re-deploy Code.gs as Web App with "Who has access: Anyone" and use the /exec URL.',
+        };
+      }
+      return { ok: false, error: 'Unexpected non-JSON response from Drive webhook.' };
+    }
   }
 
-  if (!json?.ok) {
-    return {
-      ok: false,
-      error: json?.error || 'Apps Script webhook reported an error.',
-    };
-  }
-
-  const matched = (json.results || []).find((r) => r.id === sub.id) || (json.results || [])[0];
   return {
-    ok: true,
-    fileUrls: Array.isArray(matched?.file_urls) ? matched.file_urls : undefined,
-    spreadsheetUrl: json.spreadsheet_url,
-    folderUrl: json.folder_url,
+    ok: Boolean(parsed?.ok),
+    retryable: Boolean(parsed?.retryable),
+    error: parsed?.error,
+    uploadUrl: parsed?.uploadUrl,
+    fileName: parsed?.fileName,
+    spreadsheet_url: parsed?.spreadsheet_url,
+    folder_url: parsed?.folder_url,
+    results: parsed?.results,
   };
 }
 
 /**
- * Syncs submissions one at a time via the server-side /api/drive-sync proxy
- * to eliminate browser CORS ("Failed to fetch") and oversized payload 400 errors.
+ * Uploads a large file (up to 2 GB) directly from the browser to Google Drive
+ * using a resumable upload session initiated by Code.gs.
+ */
+export async function uploadLargeFileToDriveResumable(params: {
+  webhookUrl: string;
+  file: File;
+  participantName: string;
+  roundNumber: 1 | 2;
+  onProgress?: (percent: number) => void;
+}): Promise<{ ok: boolean; fileUrl?: string; error?: string }> {
+  const validationError = validateDriveWebhookUrl(params.webhookUrl);
+  if (validationError) return { ok: false, error: validationError };
+
+  const initRes = await postJsonToWebhook(params.webhookUrl, {
+    action: 'init_resumable_upload',
+    fileName: params.file.name,
+    mimeType: params.file.type || 'application/octet-stream',
+    fileSize: params.file.size,
+    participantName: params.participantName,
+    roundNumber: params.roundNumber,
+    origin: typeof window !== 'undefined' ? window.location.origin : '',
+  });
+
+  if (initRes.folder_url) {
+    saveDriveLinks({ folderUrl: initRes.folder_url });
+  }
+
+  if (!initRes.ok || !initRes.uploadUrl) {
+    return {
+      ok: false,
+      error:
+        initRes.error ||
+        'Direct 2 GB Drive upload is not enabled on this script yet. Paste a GitHub or Google Drive link alongside your submission.',
+    };
+  }
+
+  const total = params.file.size;
+  let offset = 0;
+
+  while (offset < total) {
+    const end = Math.min(offset + RESUMABLE_CHUNK_BYTES, total);
+    const chunk = params.file.slice(offset, end);
+    const contentRange = `bytes ${offset}-${end - 1}/${total}`;
+
+    let res: Response;
+    try {
+      res = await fetch(initRes.uploadUrl, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': params.file.type || 'application/octet-stream',
+          'Content-Range': contentRange,
+        },
+        body: chunk,
+      });
+    } catch (err) {
+      return {
+        ok: false,
+        error:
+          err instanceof Error
+            ? `Direct Drive stream blocked (${err.message}). Add a GitHub or Drive link as backup.`
+            : 'Direct Drive upload network error.',
+      };
+    }
+
+    if (res.status === 308) {
+      const rangeHeader = res.headers.get('Range');
+      if (rangeHeader) {
+        const match = rangeHeader.match(/bytes=0-(\d+)/);
+        offset = match ? Number(match[1]) + 1 : end;
+      } else {
+        offset = end;
+      }
+      params.onProgress?.(Math.min(99, Math.round((offset / total) * 100)));
+      continue;
+    }
+
+    if (res.status === 200 || res.status === 201) {
+      params.onProgress?.(100);
+      try {
+        const data = (await res.json()) as { id?: string; webViewLink?: string };
+        const fileUrl =
+          data.webViewLink ||
+          (data.id ? `https://drive.google.com/file/d/${data.id}/view` : undefined);
+        return { ok: true, fileUrl };
+      } catch {
+        return { ok: true };
+      }
+    }
+
+    return {
+      ok: false,
+      error: `Google Drive rejected chunk (HTTP ${res.status}). Re-try or attach a Drive/GitHub link.`,
+    };
+  }
+
+  return { ok: false, error: 'Upload ended without confirmation from Google Drive.' };
+}
+
+async function postSingleSubmissionWithRetry(
+  webhookUrl: string,
+  sub: SubmissionRecord,
+  maxAttempts = 3
+): Promise<{
+  ok: boolean;
+  fileUrls?: string[];
+  spreadsheetUrl?: string;
+  folderUrl?: string;
+  error?: string;
+}> {
+  const payload = { submissions: [serializeSubmissionForDrive(sub)] };
+  let lastError = 'Apps Script webhook reported an error.';
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const json = await postJsonToWebhook(webhookUrl, payload);
+      if (json.ok) {
+        if (json.spreadsheet_url || json.folder_url) {
+          saveDriveLinks({
+            spreadsheetUrl: json.spreadsheet_url,
+            folderUrl: json.folder_url,
+          });
+        }
+        const matched = (json.results || []).find((r) => r.id === sub.id) || (json.results || [])[0];
+        return {
+          ok: true,
+          fileUrls: Array.isArray(matched?.file_urls) ? matched.file_urls : undefined,
+          spreadsheetUrl: json.spreadsheet_url,
+          folderUrl: json.folder_url,
+        };
+      }
+      lastError = json.error || lastError;
+      if (attempt < maxAttempts && (json.retryable || /busy|timeout|lock/i.test(lastError))) {
+        // Jittered backoff so 10-15 simultaneous teams stagger cleanly into LockService
+        const delayMs = 600 * attempt + Math.floor(Math.random() * 700);
+        await sleep(delayMs);
+        continue;
+      }
+      break;
+    } catch (err) {
+      lastError =
+        err instanceof Error
+          ? `${err.message} — Make sure Code.gs is deployed as Web App ("Who has access: Anyone") ending in /exec.`
+          : 'Network error calling Drive webhook.';
+      if (attempt < maxAttempts) {
+        await sleep(600 * attempt + Math.floor(Math.random() * 600));
+        continue;
+      }
+    }
+  }
+
+  return { ok: false, error: lastError };
+}
+
+/**
+ * Syncs submissions one at a time via /api/drive-sync proxy (or direct fallback)
+ * with retry/backoff to handle 10–15 concurrent team submissions safely.
  */
 export async function syncSubmissionsToDrive(
   webhookUrl: string,
@@ -195,29 +406,23 @@ export async function syncSubmissionsToDrive(
 
   const syncedIds: string[] = [];
   const fileUrlsById: Record<string, string[]> = {};
+  const errorsById: Record<string, string> = {};
   let spreadsheetUrl: string | undefined;
   let folderUrl: string | undefined;
   let lastError: string | undefined;
   let failedCount = 0;
 
   for (const sub of submissions) {
-    try {
-      const res = await postSingleSubmission(webhookUrl, sub);
-      if (res.ok) {
-        syncedIds.push(sub.id);
-        if (res.fileUrls) fileUrlsById[sub.id] = res.fileUrls;
-        if (res.spreadsheetUrl) spreadsheetUrl = res.spreadsheetUrl;
-        if (res.folderUrl) folderUrl = res.folderUrl;
-      } else {
-        failedCount += 1;
-        lastError = res.error || `Failed syncing ${sub.participant_name}.`;
-      }
-    } catch (err) {
+    const res = await postSingleSubmissionWithRetry(webhookUrl, sub, 3);
+    if (res.ok) {
+      syncedIds.push(sub.id);
+      if (res.fileUrls) fileUrlsById[sub.id] = res.fileUrls;
+      if (res.spreadsheetUrl) spreadsheetUrl = res.spreadsheetUrl;
+      if (res.folderUrl) folderUrl = res.folderUrl;
+    } else {
       failedCount += 1;
-      lastError =
-        err instanceof Error
-          ? `${err.message} — Make sure Code.gs is deployed as Web App ("Who has access: Anyone") ending in /exec.`
-          : 'Network error calling Drive webhook.';
+      lastError = res.error || `Failed syncing ${sub.participant_name}.`;
+      errorsById[sub.id] = lastError;
     }
   }
 
@@ -225,6 +430,7 @@ export async function syncSubmissionsToDrive(
     return {
       ok: false,
       syncedIds: [],
+      errorsById,
       failedCount,
       error: lastError || 'Google Drive sync failed.',
     };
@@ -234,6 +440,7 @@ export async function syncSubmissionsToDrive(
     ok: failedCount === 0,
     syncedIds,
     fileUrlsById,
+    errorsById,
     spreadsheetUrl,
     folderUrl,
     failedCount,
@@ -246,7 +453,7 @@ export async function syncSubmissionsToDrive(
  */
 export async function testDriveWebhook(
   webhookUrl: string
-): Promise<{ ok: boolean; message: string }> {
+): Promise<{ ok: boolean; message: string; folderUrl?: string; spreadsheetUrl?: string }> {
   const validationError = validateDriveWebhookUrl(webhookUrl);
   if (validationError) return { ok: false, message: validationError };
 
@@ -257,10 +464,23 @@ export async function testDriveWebhook(
       body: JSON.stringify({ webhookUrl: webhookUrl.trim() }),
     });
     if (proxyRes.status !== 404) {
-      const data = (await proxyRes.json()) as { ok?: boolean; message?: string };
+      const data = (await proxyRes.json()) as {
+        ok?: boolean;
+        message?: string;
+        folder_url?: string;
+        spreadsheet_url?: string;
+      };
+      if (data.folder_url || data.spreadsheet_url) {
+        saveDriveLinks({
+          folderUrl: data.folder_url,
+          spreadsheetUrl: data.spreadsheet_url,
+        });
+      }
       return {
         ok: Boolean(data.ok),
         message: data.message || 'Unable to verify webhook.',
+        folderUrl: data.folder_url,
+        spreadsheetUrl: data.spreadsheet_url,
       };
     }
   } catch {
@@ -277,11 +497,24 @@ export async function testDriveWebhook(
       return { ok: false, message: explainDriveHttpError(res.status, text) };
     }
     try {
-      const json = JSON.parse(text) as { ok?: boolean; folder?: string };
+      const json = JSON.parse(text) as {
+        ok?: boolean;
+        folder?: string;
+        folder_url?: string;
+        spreadsheet_url?: string;
+      };
       if (json.ok) {
+        if (json.folder_url || json.spreadsheet_url) {
+          saveDriveLinks({
+            folderUrl: json.folder_url,
+            spreadsheetUrl: json.spreadsheet_url,
+          });
+        }
         return {
           ok: true,
           message: `Connected! Ready to write to Drive folder "${json.folder || 'Vecnas_Paradox_Responses'}".`,
+          folderUrl: json.folder_url,
+          spreadsheetUrl: json.spreadsheet_url,
         };
       }
       return { ok: false, message: 'Endpoint responded, but ok was false.' };

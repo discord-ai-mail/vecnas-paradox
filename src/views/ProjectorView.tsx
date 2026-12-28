@@ -1,4 +1,5 @@
-import { ArrowLeft, Music, VolumeX } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowLeft, Crown, Music, VolumeX, Zap } from 'lucide-react';
 import type {
   AppView,
   EventRound,
@@ -8,6 +9,7 @@ import type {
 import { ExitRiftTracker } from '../components/ExitRiftTracker';
 import { deriveGateStateFromRound } from '../components/UpsideDownEntities';
 import { formatClock } from '../lib/formatters';
+import { computeRulerVerdict } from '../lib/rulerLogic';
 
 interface ProjectorViewProps {
   activeRound: EventRound | undefined;
@@ -34,6 +36,7 @@ export function ProjectorView({
   onToggleAudio,
   onNavigate,
 }: ProjectorViewProps) {
+  const [packSurgeNonce, setPackSurgeNonce] = useState(0);
   const roundSessions = activeRound
     ? sessions.filter((s) => s.round_id === activeRound.id)
     : sessions;
@@ -42,6 +45,8 @@ export function ProjectorView({
   const runningCount = roundSessions.filter((s) => s.escape_status === 'running').length;
   const escapedCount = roundSessions.filter((s) => s.escape_status === 'escaped_real_world').length;
   const trappedCount = roundSessions.filter((s) => s.escape_status === 'trapped_upside_down').length;
+  const gateState = deriveGateStateFromRound(activeRound?.status);
+  const ruler = computeRulerVerdict(roundSessions, gateState);
 
   const isLive = activeRound?.status === 'live';
   const accentColor =
@@ -51,19 +56,56 @@ export function ProjectorView({
         ? '#F59E0B'
         : '#00F0FF';
 
-  const tickerItems =
-    incidents.length > 0
-      ? incidents.slice(-16)
+  const filteredIncidents = incidents
+    .filter(
+      (evt) =>
+        evt.category === 'timer' ||
+        evt.category === 'join' ||
+        evt.category === 'escape' ||
+        evt.category === 'trapped'
+    )
+    .slice(-16)
+    .map((evt) => ({
+      id: evt.id,
+      label: evt.category === 'trapped' ? 'TRAP' : evt.category.toUpperCase(),
+      tone:
+        evt.category === 'escape'
+          ? 'text-[#00F0FF]'
+          : evt.category === 'trapped'
+            ? 'text-[#E71D36]'
+            : 'text-[#F59E0B]',
+      message: evt.message,
+    }));
+
+  const statusItems: { id: string; label: string; tone: string; message: string }[] = [];
+  if (runningCount > 0) {
+    statusItems.push({
+      id: 'running-status',
+      label: 'RUNNING',
+      tone: 'text-[#F59E0B]',
+      message: `${runningCount} active in Round ${activeRound?.round_number ?? 1}`,
+    });
+  }
+
+  const baseTickerItems =
+    filteredIncidents.length > 0 || statusItems.length > 0
+      ? [...statusItems, ...filteredIncidents]
       : [
           {
             id: 'standby',
-            category: 'timer' as const,
+            label: 'TIMER',
+            tone: 'text-[#F59E0B]',
             message: activeRound
               ? `Round ${activeRound.round_number} standing by — awaiting Head launch signal`
               : 'Waiting for round configuration',
-            created_at: new Date().toISOString(),
           },
         ];
+
+  const repeatCount = Math.max(1, Math.ceil(6 / baseTickerItems.length));
+  const tickerTrack = Array.from({ length: repeatCount }, (_, r) =>
+    baseTickerItems.map((item) => ({ ...item, _rep: r }))
+  ).flat();
+  const tickerDurationSec = Math.max(58, tickerTrack.length * 8);
 
   return (
     <div className="relative z-10 flex min-h-screen flex-col justify-between overflow-hidden bg-[#050508]/60">
@@ -187,26 +229,82 @@ export function ProjectorView({
           totalQuestions={totalQuestions}
           remainingRatio={remainingRatio}
           isLive={Boolean(isLive || activeRound?.status === 'paused')}
-          gateState={deriveGateStateFromRound(activeRound?.status)}
+          gateState={gateState}
+          packSurgeNonce={packSurgeNonce}
         />
+
+        {/* Dynamic Ruler Declaration & 1:1 Demodog Pack Control Strip */}
+        <div
+          className="flex flex-col items-center justify-between gap-4 rounded-xl border bg-[#0A101A]/90 px-6 py-4 backdrop-blur-md transition-colors duration-500 lg:flex-row"
+          style={{ borderColor: `${ruler.accent}44` }}
+        >
+          <div className="flex items-center gap-3.5">
+            <div
+              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${
+                ruler.isFinal ? 'anim-ruler-crown' : ''
+              }`}
+              style={{
+                borderColor: `${ruler.accent}66`,
+                backgroundColor: `${ruler.accent}18`,
+                color: ruler.accent,
+                boxShadow: `0 0 22px ${ruler.accent}33`,
+              }}
+            >
+              <Crown className="h-5 w-5" />
+            </div>
+            <div>
+              <p
+                className="font-display text-lg font-bold leading-tight"
+                style={{ color: ruler.accent }}
+              >
+                {ruler.label}
+              </p>
+              <p className="mt-0.5 text-xs text-[#CBD5E1]">{ruler.subtitle}</p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-4 font-mono text-xs text-[#94A3B8] tabular-nums">
+            <span>
+              Demodogs <strong className="text-[#E71D36]">{ruler.demodogCount}</strong>
+            </span>
+            {ruler.total > 0 && (
+              <>
+                <span aria-hidden="true" className="text-white/20">|</span>
+                <span>
+                  <strong className="text-[#E71D36]">{ruler.vecnaThreshold}+</strong> Trapped: Vecna
+                </span>
+                {ruler.demodogTieAt !== null && (
+                  <span>
+                    <strong className="text-[#F59E0B]">{ruler.demodogTieAt}–{ruler.demodogTieAt}</strong>: Demodog
+                  </span>
+                )}
+                <span>
+                  <strong className="text-[#00F0FF]">{ruler.charactersThreshold}+</strong> Escaped: Survivors
+                </span>
+              </>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setPackSurgeNonce((n) => n + 1)}
+            className="inline-flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border border-[#E71D36]/55 bg-[#E71D36]/15 px-4 py-2 text-xs font-semibold text-[#FCA5A5] transition-all hover:bg-[#E71D36]/25 hover:text-white"
+          >
+            <Zap className="h-3.5 w-3.5" />
+            Release Pack Surge
+          </button>
+        </div>
       </main>
 
-      {/* Bottom Auto-Scrolling Live Incident Ticker */}
+      {/* Bottom Auto-Scrolling Live Status Ticker */}
       <footer className="relative z-10 overflow-hidden border-t border-white/10 bg-[#050508]/90 py-3.5">
-        <div className="anim-ticker flex w-max items-center gap-10 whitespace-nowrap px-6 font-mono text-sm">
-          {[...tickerItems, ...tickerItems].map((evt, idx) => (
-            <span key={`${evt.id}-${idx}`} className="inline-flex items-center gap-3 text-[#CBD5E1]">
-              <span
-                className={
-                  evt.category === 'escape'
-                    ? 'text-[#00F0FF]'
-                    : evt.category === 'trapped' || evt.category === 'hesitation'
-                      ? 'text-[#E71D36]'
-                      : 'text-[#F59E0B]'
-                }
-              >
-                {evt.category.toUpperCase()}
-              </span>
+        <div
+          className="anim-ticker flex w-max items-center gap-12 whitespace-nowrap px-6 font-mono text-sm"
+          style={{ animationDuration: `${tickerDurationSec}s` }}
+        >
+          {[...tickerTrack, ...tickerTrack].map((evt, idx) => (
+            <span key={`${evt.id}-${evt._rep}-${idx}`} className="inline-flex items-center gap-3 text-[#CBD5E1]">
+              <span className={evt.tone}>{evt.label}</span>
               <span>{evt.message}</span>
             </span>
           ))}

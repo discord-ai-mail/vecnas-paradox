@@ -72,6 +72,12 @@ export interface UploadedFilePayload {
   size: number;
   base64: string;
   previewUrl?: string;
+  /** True when file exceeds inline base64 threshold and should stream via Drive resumable upload */
+  isLargeDirect?: boolean;
+  /** Populated once uploaded directly to Google Drive */
+  driveFileUrl?: string;
+  /** Upload progress percentage (0-100) during direct upload */
+  uploadProgress?: number;
 }
 
 export interface ParticipantSession {
@@ -99,8 +105,11 @@ export interface SubmissionRecord {
   answers: Record<string, string>;
   file_urls: string[];
   file_payloads?: Record<string, UploadedFilePayload>;
+  external_links?: Record<string, string>;
   time_taken_seconds: number;
   drive_synced: boolean;
+  drive_error?: string;
+  sync_attempts?: number;
   submitted_at: string;
 }
 

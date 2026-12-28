@@ -37,12 +37,16 @@ export function ClockPreloader({ onComplete }: ClockPreloaderProps) {
       role="button"
       tabIndex={0}
       aria-label="Skip intro"
-      className={`fixed inset-0 z-50 flex cursor-pointer flex-col items-center justify-center bg-[#050508] transition-opacity duration-500 ${
+      className={`fixed inset-0 z-50 flex cursor-pointer flex-col items-center justify-center bg-[#050a12] transition-opacity duration-500 ${
         fading ? 'pointer-events-none opacity-0' : 'opacity-100'
       }`}
+      style={{
+        boxShadow:
+          'inset 0 0 110px rgba(125,211,252,0.16), inset 0 0 28px rgba(186,230,253,0.2)',
+      }}
     >
       <div className="flex flex-col items-center gap-6">
-        <svg viewBox="0 0 120 140" className="h-32 w-28" aria-hidden="true">
+        <svg viewBox="0 0 120 140" className="h-32 w-28 drop-shadow-[0_0_24px_rgba(125,211,252,0.2)]" aria-hidden="true">
           <rect
             x="24"
             y="10"
@@ -65,8 +69,8 @@ export function ClockPreloader({ onComplete }: ClockPreloaderProps) {
         </svg>
 
         <div className="text-center">
-          <p className="font-mono text-xs tracking-[0.28em] text-[#E71D36]">
-            AF2K27
+          <p className="font-mono text-xs tracking-[0.28em] text-[#7DD3FC]">
+            BUILDATHON
           </p>
           <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-[#F8FAFC]">
             Vecna&apos;s Paradox

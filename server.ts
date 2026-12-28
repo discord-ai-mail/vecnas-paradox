@@ -175,7 +175,7 @@ function summarizeAppsScriptError(status: number, text: string, authRedirect?: b
   const snippet = plain ? ` (${plain.slice(0, 140)})` : '';
 
   if (status === 400) {
-    return `Google Apps Script returned 400 Bad Request${snippet}. Check that Code.gs is deployed as a Web App ("Execute as: Me", "Who has access: Anyone"), the URL ends in /exec, and uploaded files are under 5 MB.`;
+    return `Google Apps Script returned 400 Bad Request${snippet}. Check that Code.gs is deployed as a Web App ("Execute as: Me", "Who has access: Anyone") ending in /exec.`;
   }
   if (status === 401 || status === 403) {
     return `Access denied (${status}) by Google Apps Script. Change "Who has access" to "Anyone" and create a New deployment.`;
@@ -211,6 +211,8 @@ async function startServer() {
         if (json?.ok) {
           res.json({
             ok: true,
+            folder_url: json.folder_url,
+            spreadsheet_url: json.spreadsheet_url,
             message: `Connected! Ready to write to Drive folder "${json.folder || 'Vecnas_Paradox_Responses'}".`,
           });
           return;

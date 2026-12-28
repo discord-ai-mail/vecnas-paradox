@@ -5,7 +5,7 @@ import { getRegistryClient, verifyEventHeadAccess } from '../lib/supabaseClients
 
 interface StaffAuthGateProps {
   title: string;
-  subtitle: string;
+  subtitle?: string;
   onReturnPortal: () => void;
   children: (props: { user: User; onSignOut: () => Promise<void> }) => ReactNode;
 }
@@ -121,7 +121,7 @@ export function StaffAuthGate({
             </span>
           </div>
           <h1 className="mt-3 font-display text-2xl font-bold text-[#F8FAFC]">{title}</h1>
-          <p className="mt-1.5 text-sm text-[#94A3B8]">{subtitle}</p>
+          {subtitle && <p className="mt-1.5 text-sm text-[#94A3B8]">{subtitle}</p>}
 
           <form onSubmit={handleSubmit} className="mt-6 space-y-4">
             <div>

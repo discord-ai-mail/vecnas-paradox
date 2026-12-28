@@ -17,6 +17,7 @@ import {
   Square,
   Trash2,
   Tv2,
+  Upload,
   X,
 } from 'lucide-react';
 import {
@@ -36,6 +37,8 @@ import { CharacterAvatar, deriveAvatarMood } from '../components/CharacterAvatar
 import { SetupScriptsDrawer } from '../components/SetupScriptsDrawer';
 import { ResponseAnswerCard, ResponsesViewer } from '../components/ResponsesViewer';
 import { RoundSchedulePanel } from '../components/RoundSchedulePanel';
+import { QuestionImporterPanel } from '../components/QuestionImporterPanel';
+import type { ParsedQuestionDraft } from '../lib/questionParser';
 
 interface AdminConsoleProps {
   headUser: User;
@@ -55,6 +58,11 @@ interface AdminConsoleProps {
   onSyncAllToDrive: () => Promise<{ ok: boolean; message: string }>;
   onUpdateRound: (roundId: string, patch: Partial<EventRound>, incidentText?: string) => Promise<void>;
   onUpsertQuestion: (q: RoundQuestion) => Promise<void>;
+  onBulkImportQuestions: (
+    roundId: string,
+    drafts: ParsedQuestionDraft[],
+    mode: 'append' | 'replace'
+  ) => Promise<void>;
   onDeleteQuestion: (qId: string) => Promise<void>;
   onReorderQuestions: (roundId: string, orderedIds: string[]) => Promise<void>;
   onResetRoundSessions: (roundId: string) => Promise<void>;
@@ -76,6 +84,7 @@ export function AdminConsole({
   onSyncAllToDrive,
   onUpdateRound,
   onUpsertQuestion,
+  onBulkImportQuestions,
   onDeleteQuestion,
   onReorderQuestions,
   onResetRoundSessions,
@@ -110,6 +119,7 @@ export function AdminConsole({
   // Form builder draft state
   const [editingQ, setEditingQ] = useState<RoundQuestion | null>(null);
   const [newOptionText, setNewOptionText] = useState('');
+  const [importerOpen, setImporterOpen] = useState(false);
 
   // Inline Event DB sign-in state (for separate Event Supabase projects using public.admins RLS)
   const [eventEmail, setEventEmail] = useState('');
@@ -831,20 +841,45 @@ export function AdminConsole({
             </div>
           </div>
 
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-[#94A3B8]">
               {roundQuestions.length} prompt{roundQuestions.length === 1 ? '' : 's'} in Round{' '}
               {activeRound.round_number}
             </p>
-            <button
-              type="button"
-              onClick={startNewQuestion}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-[#00F0FF] px-4 py-2 text-xs font-semibold text-[#050508] transition-colors hover:bg-[#38f4ff]"
-            >
-              <Plus className="h-4 w-4" />
-              Add Question
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setImporterOpen((prev) => !prev)}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#00F0FF]/40 bg-[#00F0FF]/10 px-4 py-2 text-xs font-medium text-[#00F0FF] transition-colors hover:bg-[#00F0FF]/20"
+              >
+                <Upload className="h-4 w-4" />
+                Import (.txt / .csv / .json / .tson)
+              </button>
+              <button
+                type="button"
+                onClick={startNewQuestion}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-[#00F0FF] px-4 py-2 text-xs font-semibold text-[#050508] transition-colors hover:bg-[#38f4ff]"
+              >
+                <Plus className="h-4 w-4" />
+                Add Question
+              </button>
+            </div>
           </div>
+
+          {importerOpen && (
+            <QuestionImporterPanel
+              roundNumber={activeRound.round_number}
+              existingCount={roundQuestions.length}
+              onClose={() => setImporterOpen(false)}
+              onImport={async (drafts, mode) => {
+                await onBulkImportQuestions(activeRound.id, drafts, mode);
+                showBanner(
+                  'ok',
+                  `Imported ${drafts.length} question${drafts.length === 1 ? '' : 's'} into Round ${activeRound.round_number} (${mode}).`
+                );
+              }}
+            />
+          )}
 
           {/* Question editor card */}
           {editingQ && (
@@ -1149,10 +1184,7 @@ export function AdminConsole({
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
-              <p className="text-xs text-[#94A3B8]">
-                Every timer change syncs immediately to Arena &amp; Projector screens.
-              </p>
+            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-white/10 pt-4">
 
               {confirmResetId === activeRound.id ? (
                 <div className="flex items-center gap-2">
@@ -1277,6 +1309,7 @@ export function AdminConsole({
                       new Set([
                         ...Object.keys(inspectedSubmission.answers || {}),
                         ...Object.keys(inspectedSubmission.file_payloads || {}),
+                        ...Object.keys(inspectedSubmission.external_links || {}),
                       ])
                     ).map((qId) => {
                       const qObj = questions.find((q) => q.id === qId);
@@ -1287,6 +1320,7 @@ export function AdminConsole({
                           questionId={qId}
                           answerValue={inspectedSubmission.answers?.[qId] ?? ''}
                           filePayload={inspectedSubmission.file_payloads?.[qId]}
+                          externalLink={inspectedSubmission.external_links?.[qId]}
                           driveUrls={
                             qObj?.question_type === 'file_upload' ||
                             Boolean(inspectedSubmission.file_payloads?.[qId])

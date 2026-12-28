@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   FileUp,
+  Link2,
   Lock,
   LogOut,
   Send,
@@ -29,6 +30,8 @@ import {
 } from '../components/UpsideDownEntities';
 import { getParticipantRoundSummary, getRoundAccessState } from '../lib/eventStore';
 import {
+  ACCEPT_ALL_FILE_HINT,
+  MAX_INLINE_BASE64_BYTES,
   formatBytes,
   formatClock,
   formatScheduledTime,
@@ -62,6 +65,8 @@ interface ParticipantArenaProps {
     roundId: string;
     answers: Record<string, string>;
     filePayloads: Record<string, UploadedFilePayload>;
+    rawLargeFiles?: Record<string, File>;
+    externalLinks?: Record<string, string>;
     autoTimeout: boolean;
     timeTakenSeconds: number;
   }) => Promise<void>;
@@ -90,6 +95,7 @@ export function ParticipantArena({
 
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [filePayloads, setFilePayloads] = useState<Record<string, UploadedFilePayload>>({});
+  const [externalLinks, setExternalLinks] = useState<Record<string, string>>({});
   const [uploadErrors, setUploadErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -97,6 +103,7 @@ export function ParticipantArena({
 
   const [joiningRound, setJoiningRound] = useState(false);
   const [joinRoundError, setJoinRoundError] = useState<string | null>(null);
+  const rawLargeFilesRef = useRef<Record<string, File>>({});
   const lastActivityRef = useRef<number>(Date.now());
   const autoSubmittedRef = useRef<string | null>(null);
 
@@ -209,6 +216,8 @@ export function ParticipantArena({
       setAnswers({});
     }
     setFilePayloads({});
+    setExternalLinks({});
+    rawLargeFilesRef.current = {};
     setSubmitError(null);
     lastActivityRef.current = Date.now();
     setIdleHesitation(false);
@@ -220,7 +229,11 @@ export function ParticipantArena({
 
   const answeredCount = roundQuestions.filter((q) => {
     if (q.question_type === 'file_upload') {
-      return Boolean(filePayloads[q.id] || (answers[q.id] && answers[q.id].trim()));
+      return Boolean(
+        filePayloads[q.id] ||
+          (externalLinks[q.id] && externalLinks[q.id].trim()) ||
+          (answers[q.id] && answers[q.id].trim())
+      );
     }
     return Boolean(answers[q.id] && answers[q.id].trim().length > 0);
   }).length;
@@ -265,6 +278,8 @@ export function ParticipantArena({
         roundId: activeRound.id,
         answers,
         filePayloads,
+        rawLargeFiles: { ...rawLargeFilesRef.current },
+        externalLinks,
         autoTimeout: true,
         timeTakenSeconds: elapsed,
       });
@@ -279,6 +294,7 @@ export function ParticipantArena({
     isTrapped,
     answers,
     filePayloads,
+    externalLinks,
     onSubmitRound,
   ]);
 
@@ -319,6 +335,11 @@ export function ParticipantArena({
     if (!file) return;
     try {
       const payload = await readFileAsPayload(file);
+      if (payload.isLargeDirect || file.size > MAX_INLINE_BASE64_BYTES) {
+        rawLargeFilesRef.current[qId] = file;
+      } else {
+        delete rawLargeFilesRef.current[qId];
+      }
       setFilePayloads((prev) => ({ ...prev, [qId]: payload }));
       recordAnswer(qId, payload.name, qIndex);
     } catch (err) {
@@ -329,6 +350,16 @@ export function ParticipantArena({
     }
   };
 
+  const handleLinkChange = (qId: string, linkValue: string, qIndex: number) => {
+    setExternalLinks((prev) => ({ ...prev, [qId]: linkValue }));
+    if (!filePayloads[qId]) {
+      recordAnswer(qId, linkValue.trim(), qIndex);
+    } else if (mySession) {
+      lastActivityRef.current = Date.now();
+      if (idleHesitation) setIdleHesitation(false);
+    }
+  };
+
   const handleManualSubmit = async () => {
     if (!mySession || !activeRound || isLocked) return;
     setSubmitError(null);
@@ -336,7 +367,7 @@ export function ParticipantArena({
     const missing = roundQuestions.find((q) => {
       if (!q.is_required) return false;
       if (q.question_type === 'file_upload') {
-        return !filePayloads[q.id] && !answers[q.id]?.trim();
+        return !filePayloads[q.id] && !externalLinks[q.id]?.trim() && !answers[q.id]?.trim();
       }
       return !answers[q.id]?.trim();
     });
@@ -355,6 +386,8 @@ export function ParticipantArena({
         roundId: activeRound.id,
         answers,
         filePayloads,
+        rawLargeFiles: { ...rawLargeFilesRef.current },
+        externalLinks,
         autoTimeout: false,
         timeTakenSeconds: elapsed,
       });
@@ -660,8 +693,8 @@ export function ParticipantArena({
               ESCAPED TO REAL WORLD
             </h2>
             <p className="mt-2 text-sm text-[#CBD5E1]">
-              Your answers for Round {activeRound?.round_number} were locked in before the rift
-              closed.
+              Your submission time and answers for Round {activeRound?.round_number} are locked in
+              immediately.
             </p>
             {renderOtherRoundsStatus()}
           </div>
@@ -906,7 +939,10 @@ export function ParticipantArena({
                         <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-white/20 bg-[#050508] px-4 py-6 text-center transition-colors hover:border-[#00F0FF]/50">
                           <FileUp className="h-5 w-5 text-[#00F0FF]" />
                           <span className="text-sm text-[#CBD5E1]">
-                            {uploaded ? 'Replace uploaded file' : 'Select image, PDF, TXT, or ZIP (max 5 MB)'}
+                            {uploaded ? 'Replace uploaded file' : 'Select file to attach'}
+                          </span>
+                          <span className="text-[11px] text-[#64748B]">
+                            {ACCEPT_ALL_FILE_HINT}
                           </span>
                           <input
                             type="file"
@@ -918,17 +954,25 @@ export function ParticipantArena({
 
                         {uploaded && (
                           <div className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#101927] px-4 py-2.5 text-xs">
-                            <span className="truncate text-[#F8FAFC]">
-                              {uploaded.name} · {formatBytes(uploaded.size)}
-                            </span>
+                            <div className="min-w-0">
+                              <p className="truncate text-[#F8FAFC]">
+                                {uploaded.name} · {formatBytes(uploaded.size)}
+                              </p>
+                              {uploaded.isLargeDirect && (
+                                <p className="text-[11px] text-[#94A3B8]">
+                                  Streams directly to Google Drive in the background after you submit
+                                </p>
+                              )}
+                            </div>
                             {!isLocked && (
                               <button
                                 type="button"
                                 onClick={() => {
                                   const nextFiles = { ...filePayloads };
                                   delete nextFiles[q.id];
+                                  delete rawLargeFilesRef.current[q.id];
                                   setFilePayloads(nextFiles);
-                                  recordAnswer(q.id, '', idx);
+                                  recordAnswer(q.id, externalLinks[q.id]?.trim() || '', idx);
                                 }}
                                 className="cursor-pointer text-[#94A3B8] hover:text-[#E71D36]"
                                 aria-label="Remove file"
@@ -945,6 +989,22 @@ export function ParticipantArena({
                             className="max-h-48 rounded-lg border border-white/10 object-contain"
                           />
                         )}
+
+                        <div className="rounded-lg border border-white/10 bg-[#050508] px-3.5 py-2.5">
+                          <label className="flex items-center gap-2 text-[11px] font-medium text-[#94A3B8]">
+                            <Link2 className="h-3.5 w-3.5 text-[#00F0FF]" />
+                            Optional GitHub / Google Drive / Project Link
+                          </label>
+                          <input
+                            type="url"
+                            disabled={isLocked}
+                            value={externalLinks[q.id] || ''}
+                            onChange={(e) => handleLinkChange(q.id, e.target.value, idx)}
+                            placeholder="https://github.com/team/repo or Google Drive link"
+                            className="mt-1.5 w-full rounded-md border border-white/10 bg-[#0A101A] px-3 py-2 text-xs text-[#F8FAFC] placeholder-[#64748B] focus:border-[#00F0FF] focus:outline-none disabled:opacity-55"
+                          />
+                        </div>
+
                         {uploadErrors[q.id] && (
                           <p className="text-xs text-[#E71D36]">{uploadErrors[q.id]}</p>
                         )}

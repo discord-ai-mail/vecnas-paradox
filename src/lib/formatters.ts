@@ -1,20 +1,10 @@
 import type { UploadedFilePayload } from '../types/event';
 
-export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
+export const MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB direct Drive limit
+export const MAX_INLINE_BASE64_BYTES = Math.floor(3.2 * 1024 * 1024); // ~3.2 MB inline JSON proxy limit
 
-export const ALLOWED_UPLOAD_MIME_PREFIXES = [
-  'image/',
-  'application/pdf',
-  'text/',
-  'application/json',
-  'application/javascript',
-  'application/x-javascript',
-  'application/zip',
-  'application/x-zip-compressed',
-];
-
-const ALLOWED_CODE_EXT_REGEX =
-  /\.(txt|md|json|csv|xml|html|css|js|mjs|ts|tsx|jsx|py|java|c|cpp|h|cs|go|rs|php|rb|sh|sql|pdf|zip|png|jpe?g|gif|webp|svg)$/i;
+export const ACCEPT_ALL_FILE_HINT =
+  'DOCX, PDF, ZIP, RAR, 7Z, PNG/JPG, code, or any file (up to 2 GB)';
 
 export function formatClock(totalSeconds: number): string {
   const clamped = Math.max(0, Math.floor(totalSeconds));
@@ -28,26 +18,80 @@ export function formatClock(totalSeconds: number): string {
   return `${pad(mins)}:${pad(secs)}`;
 }
 
-export function makeId(prefix = 'id'): string {
+export function makeId(_prefix = 'id'): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40; // version 4
+    bytes[8] = (bytes[8] & 0x3f) | 0x80; // variant 10xx
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+export function inferMimeType(file: File): string {
+  if (file.type && file.type.trim()) return file.type;
+  const ext = file.name.split('.').pop()?.toLowerCase() || '';
+  const map: Record<string, string> = {
+    pdf: 'application/pdf',
+    doc: 'application/msword',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    ppt: 'application/vnd.ms-powerpoint',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    xls: 'application/vnd.ms-excel',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    zip: 'application/zip',
+    rar: 'application/vnd.rar',
+    '7z': 'application/x-7z-compressed',
+    tar: 'application/x-tar',
+    gz: 'application/gzip',
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    webp: 'image/webp',
+    gif: 'image/gif',
+    svg: 'image/svg+xml',
+    json: 'application/json',
+    tson: 'text/plain',
+    csv: 'text/csv',
+    txt: 'text/plain',
+    md: 'text/markdown',
+    mp4: 'video/mp4',
+  };
+  return map[ext] || 'application/octet-stream';
 }
 
 export function readFileAsPayload(file: File): Promise<UploadedFilePayload> {
   return new Promise((resolve, reject) => {
+    if (file.size <= 0) {
+      reject(new Error('Selected file is empty.'));
+      return;
+    }
     if (file.size > MAX_UPLOAD_BYTES) {
-      reject(new Error('File exceeds the 5 MB limit.'));
+      reject(new Error('File exceeds the 2 GB maximum limit.'));
       return;
     }
 
-    const mime = file.type || 'application/octet-stream';
-    const isAllowed =
-      ALLOWED_UPLOAD_MIME_PREFIXES.some((prefix) => mime.toLowerCase().startsWith(prefix)) ||
-      ALLOWED_CODE_EXT_REGEX.test(file.name);
-    if (!isAllowed) {
-      reject(new Error('Allowed formats: code/text files, images, PDF, JSON, CSV, or ZIP archives.'));
+    const mime = inferMimeType(file);
+
+    // Large files (>3.2 MB up to 2 GB) bypass base64 encoding to avoid browser/proxy memory caps
+    // and stream directly to Google Drive via resumable upload.
+    if (file.size > MAX_INLINE_BASE64_BYTES) {
+      resolve({
+        name: file.name,
+        mimeType: mime,
+        size: file.size,
+        base64: '',
+        isLargeDirect: true,
+      });
       return;
     }
 
@@ -62,7 +106,8 @@ export function readFileAsPayload(file: File): Promise<UploadedFilePayload> {
         mimeType: mime,
         size: file.size,
         base64,
-        previewUrl: mime.startsWith('image/') ? result : undefined,
+        previewUrl: mime.startsWith('image/') && file.size <= 2 * 1024 * 1024 ? result : undefined,
+        isLargeDirect: false,
       });
     };
     reader.readAsDataURL(file);
@@ -70,9 +115,11 @@ export function readFileAsPayload(file: File): Promise<UploadedFilePayload> {
 }
 
 export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 export function toLocalDateTimeInput(iso: string | null): string {

@@ -1,8 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PartyPopper, Snowflake, Sparkles, Sun } from 'lucide-react';
 import { AmbientCanvas } from './components/AmbientCanvas';
 import { ClockPreloader } from './components/ClockPreloader';
+import { FloatingSideTimer } from './components/FloatingSideTimer';
+import { FrostDioramaOverlay } from './components/FrostDioramaOverlay';
+import { SeasonalCharacterStrip } from './components/SeasonalCharacterStrip';
 import { TopBar } from './components/TopBar';
 import { StaffAuthGate } from './components/StaffAuthGate';
+import {
+  SEASON_CONFIGS,
+  detectCurrentSeason,
+  loadSeasonMode,
+  saveSeasonMode,
+  type SeasonMode,
+} from './lib/seasonTheme';
 import { EntryPortal } from './views/EntryPortal';
 import { ParticipantArena } from './views/ParticipantArena';
 import { AdminConsole } from './views/AdminConsole';
@@ -30,7 +41,11 @@ import {
   type EventStateSnapshot,
 } from './lib/eventStore';
 import { getEventClient, getRegistryClient } from './lib/supabaseClients';
-import { syncSubmissionsToDrive } from './lib/driveSync';
+import {
+  syncSubmissionsToDrive,
+  uploadLargeFileToDriveResumable,
+} from './lib/driveSync';
+import type { ParsedQuestionDraft } from './lib/questionParser';
 import { riftAudio } from './lib/audioEngine';
 import { loadLocalAudioTrack } from './lib/localAudioStore';
 import { makeId } from './lib/formatters';
@@ -68,6 +83,22 @@ export default function App() {
   const [selectedRoundId, setSelectedRoundId] = useState<string>('');
   const [audioEnabled, setAudioEnabled] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [showFrostRest, setShowFrostRest] = useState(false);
+  const [seasonMode, setSeasonMode] = useState<SeasonMode>(() => loadSeasonMode());
+  const [seasonBurstSeq, setSeasonBurstSeq] = useState(0);
+
+  const autoSeasonId = useMemo(() => detectCurrentSeason(), []);
+  const activeSeasonId = seasonMode === 'auto' ? autoSeasonId : seasonMode;
+  const activeSeason = SEASON_CONFIGS[activeSeasonId];
+
+  const handleSeasonModeChange = useCallback((nextMode: SeasonMode) => {
+    setSeasonMode(nextMode);
+    saveSeasonMode(nextMode);
+  }, []);
+
+  const handleTriggerSeasonBurst = useCallback(() => {
+    setSeasonBurstSeq((s) => s + 1);
+  }, []);
 
   const broadcastRef = useRef<BroadcastChannel | null>(null);
   const lastTickSecRef = useRef<number>(-1);
@@ -127,19 +158,24 @@ export default function App() {
     [liveSupabase]
   );
 
-  // Supabase initial fetch + Realtime subscriptions
+  // Supabase initial fetch + Realtime subscriptions + 1-second dynamic polling
   useEffect(() => {
     if (!liveSupabase) return;
     const client = getEventClient(config);
     if (!client) return;
 
     let cancelled = false;
+    let inFlight = false;
     const load = async () => {
+      if (inFlight || cancelled) return;
+      inFlight = true;
       try {
         const snap = await fetchSupabaseSnapshot(config);
         if (snap && !cancelled) setState(snap);
       } catch {
         // Keep current state cleanly if table not yet deployed
+      } finally {
+        inFlight = false;
       }
     };
     void load();
@@ -159,6 +195,9 @@ export default function App() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'round_questions' }, () => {
         void load();
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'submissions' }, () => {
+        void load();
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'event_incidents' }, () => {
         void load();
       })
@@ -167,17 +206,52 @@ export default function App() {
       })
       .subscribe();
 
+    // Dynamic 1-second (1000ms) fallback sync so every screen stays live within 1s
+    const pollId = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void load();
+    }, 1000);
+
     return () => {
       cancelled = true;
+      window.clearInterval(pollId);
       void client.removeChannel(channel);
     };
   }, [config, liveSupabase]);
 
-  // 1-second authoritative clock heartbeat
+  // Crisp 250ms authoritative clock heartbeat for instant 1-second rollovers
   useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 500);
+    const id = window.setInterval(() => setNowMs(Date.now()), 250);
     return () => window.clearInterval(id);
   }, []);
+
+  // Auto-enter frosted snow/ice miniature diorama after 35s of rest/inactivity
+  // (never interrupts participants actively answering in Arena or typing in inputs)
+  useEffect(() => {
+    if (showPreloader || showFrostRest || view === 'arena') return;
+    let idleTimer: number | null = null;
+
+    const resetIdle = () => {
+      if (idleTimer !== null) window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(() => {
+        const activeTag = document.activeElement?.tagName.toLowerCase();
+        if (activeTag === 'input' || activeTag === 'textarea' || activeTag === 'select') {
+          resetIdle();
+          return;
+        }
+        setShowFrostRest(true);
+      }, 35000);
+    };
+
+    const events = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll'];
+    events.forEach((evt) => window.addEventListener(evt, resetIdle, { passive: true }));
+    resetIdle();
+
+    return () => {
+      if (idleTimer !== null) window.clearTimeout(idleTimer);
+      events.forEach((evt) => window.removeEventListener(evt, resetIdle));
+    };
+  }, [showPreloader, showFrostRest, view]);
 
   const primarySession = useMemo(
     () => state.sessions.find((s) => s.id === mySessionId),
@@ -513,29 +587,63 @@ export default function App() {
       if (liveSupabase) {
         const client = getEventClient(config);
         let rowToInsert: Record<string, unknown> = { ...session };
-        let strippedOptional = false;
+        const strippedCols = new Set<string>();
         let triedLowercaseAvatar = false;
-        let insertError: { code?: string; message: string } | null = null;
+        let triedOmitId = false;
+        let triedOmitEscape = false;
+        let triedResolveRoundFk = false;
+        let triedNullRosterFk = false;
+        let insertError: { code?: string; message: string; details?: string; hint?: string } | null =
+          null;
 
-        for (let attempt = 0; attempt < 3; attempt++) {
-          const { error } = await client!.from('participant_sessions').insert(rowToInsert);
+        const isUuidStr = (val: unknown) =>
+          typeof val === 'string' &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
+
+        if (!isUuidStr(rowToInsert.id)) {
+          delete rowToInsert.id;
+          triedOmitId = true;
+        }
+
+        for (let attempt = 0; attempt < 8; attempt++) {
+          const { data: insertedRow, error } = await client!
+            .from('participant_sessions')
+            .insert(rowToInsert)
+            .select('*')
+            .maybeSingle();
+
           if (!error) {
+            if (insertedRow) {
+              const saved = normalizeSessionRow(insertedRow as Partial<ParticipantSession>);
+              session.id = saved.id;
+              session.round_id = saved.round_id;
+              session.roster_id = saved.roster_id;
+              session.escape_status = saved.escape_status;
+              session.avatar_character = saved.avatar_character;
+            }
             insertError = null;
             break;
           }
-          insertError = error;
 
-          // Duplicate (roster_id, round_id) race condition — recover existing session cleanly
+          insertError = error;
+          const msg = `${error.message || ''} ${error.details || ''}`;
+
+          // 1. Duplicate (roster_id, round_id) or pkey race — recover existing session cleanly
           if (
             error.code === '23505' ||
-            error.message.includes('participant_sessions_roster_id_round_id_key') ||
-            error.message.toLowerCase().includes('duplicate key')
+            msg.includes('participant_sessions_roster_id_round_id_key') ||
+            msg.toLowerCase().includes('duplicate key')
           ) {
+            if (msg.includes('participant_sessions_pkey') && !triedOmitId) {
+              triedOmitId = true;
+              delete rowToInsert.id;
+              continue;
+            }
             const { data: existingRow } = await client!
               .from('participant_sessions')
               .select('*')
               .eq('roster_id', payload.rosterId)
-              .eq('round_id', payload.roundId)
+              .eq('round_id', String(rowToInsert.round_id))
               .maybeSingle();
             if (existingRow) {
               const normalized = normalizeSessionRow(existingRow as Partial<ParticipantSession>);
@@ -548,19 +656,84 @@ export default function App() {
             break;
           }
 
+          // 2. RLS policy allows INSERT but blocks SELECT on .select('*')
           if (
-            !strippedOptional &&
-            (error.message.includes('answered_count') || error.message.includes('idle_hesitation'))
+            error.code === '42501' &&
+            msg.toLowerCase().includes('participant_sessions') &&
+            attempt === 0
           ) {
-            strippedOptional = true;
-            const { answered_count: _a, idle_hesitation: _i, ...coreRow } = rowToInsert;
-            rowToInsert = coreRow;
+            const { error: plainErr } = await client!
+              .from('participant_sessions')
+              .insert(rowToInsert);
+            if (!plainErr) {
+              insertError = null;
+              break;
+            }
+            insertError = plainErr;
+          }
+
+          // 3. Dynamically strip any missing/unknown optional column (PostgREST PGRST204 or Postgres 42703)
+          const pgrstMissing = msg.match(/Could not find the '([^']+)' column/i);
+          const pgMissing = msg.match(/column "([^"]+)" of relation/i);
+          const missingCol = pgrstMissing?.[1] || pgMissing?.[1];
+          if (
+            missingCol &&
+            !strippedCols.has(missingCol) &&
+            missingCol !== 'participant_name' &&
+            missingCol !== 'round_id' &&
+            missingCol in rowToInsert
+          ) {
+            strippedCols.add(missingCol);
+            delete rowToInsert[missingCol];
             continue;
           }
 
+          // 4. Invalid UUID syntax on id -> let DB default gen_random_uuid() fill it
+          if (
+            !triedOmitId &&
+            (error.code === '22P02' || msg.toLowerCase().includes('invalid input syntax for type uuid')) &&
+            typeof rowToInsert.id === 'string' &&
+            msg.includes(rowToInsert.id)
+          ) {
+            triedOmitId = true;
+            delete rowToInsert.id;
+            continue;
+          }
+
+          // 5. Foreign key mismatch on round_id -> resolve canonical DB round UUID by round_number
+          if (
+            !triedResolveRoundFk &&
+            error.code === '23503' &&
+            msg.toLowerCase().includes('round_id') &&
+            targetRound
+          ) {
+            triedResolveRoundFk = true;
+            const { data: canonicalRound } = await client!
+              .from('event_rounds')
+              .select('id')
+              .eq('round_number', targetRound.round_number)
+              .maybeSingle();
+            if (canonicalRound?.id && canonicalRound.id !== rowToInsert.round_id) {
+              rowToInsert.round_id = canonicalRound.id;
+              continue;
+            }
+          }
+
+          // 6. Foreign key mismatch on roster_id -> retry with null so verified participant can enter
+          if (
+            !triedNullRosterFk &&
+            error.code === '23503' &&
+            msg.toLowerCase().includes('roster_id')
+          ) {
+            triedNullRosterFk = true;
+            rowToInsert.roster_id = null;
+            continue;
+          }
+
+          // 7. Avatar character casing check constraint
           if (
             !triedLowercaseAvatar &&
-            error.message.includes('participant_sessions_avatar_character_check')
+            msg.includes('participant_sessions_avatar_character_check')
           ) {
             triedLowercaseAvatar = true;
             rowToInsert = {
@@ -570,17 +743,33 @@ export default function App() {
             continue;
           }
 
+          // 8. Escape status check constraint -> let DB column default apply
+          if (
+            !triedOmitEscape &&
+            msg.toLowerCase().includes('escape_status') &&
+            (error.code === '23514' || msg.toLowerCase().includes('check constraint'))
+          ) {
+            triedOmitEscape = true;
+            delete rowToInsert.escape_status;
+            continue;
+          }
+
           break;
         }
 
         if (insertError) {
+          console.error('[participant_sessions insert failed]', insertError, rowToInsert);
           if (insertError.message.includes('participant_sessions_avatar_character_check')) {
             throw new Error(
               `Selected avatar "${session.avatar_character}" is not enabled yet. Please pick another character or notify an organizer.`
             );
           }
+          const detail = insertError.message?.trim();
+          const codeTag = insertError.code ? ` (${insertError.code})` : '';
           throw new Error(
-            'Unable to start your session right now. Please notify an event organizer.'
+            detail
+              ? `Unable to start your session: ${detail}${codeTag}. Please notify an event organizer.`
+              : 'Unable to start your session right now. Please notify an event organizer.'
           );
         }
       }
@@ -592,7 +781,7 @@ export default function App() {
 
       setMySessionId(session.id);
       saveMySessionId(session.id);
-      setSelectedRoundId(payload.roundId);
+      setSelectedRoundId(session.round_id);
       await appendIncident(
         'join',
         `${session.participant_name} entered as ${session.avatar_character}`
@@ -666,6 +855,8 @@ export default function App() {
       roundId: string;
       answers: Record<string, string>;
       filePayloads: Record<string, UploadedFilePayload>;
+      rawLargeFiles?: Record<string, File>;
+      externalLinks?: Record<string, string>;
       autoTimeout: boolean;
       timeTakenSeconds: number;
     }) => {
@@ -675,6 +866,13 @@ export default function App() {
 
       const finalStatus = params.autoTimeout ? 'trapped_upside_down' : 'escaped_real_world';
       const submittedAt = new Date().toISOString();
+      const cleanedLinks: Record<string, string> = {};
+      if (params.externalLinks) {
+        for (const [k, v] of Object.entries(params.externalLinks)) {
+          if (v && v.trim()) cleanedLinks[k] = v.trim();
+        }
+      }
+
       const submission: SubmissionRecord = {
         id: makeId('sub'),
         session_id: params.sessionId,
@@ -684,14 +882,16 @@ export default function App() {
         avatar_character: session.avatar_character,
         escape_status: finalStatus,
         answers: params.answers,
-        file_urls: [],
+        file_urls: Object.values(cleanedLinks),
         file_payloads: params.filePayloads,
+        external_links: Object.keys(cleanedLinks).length > 0 ? cleanedLinks : undefined,
         time_taken_seconds: params.timeTakenSeconds,
         drive_synced: false,
+        sync_attempts: 0,
         submitted_at: submittedAt,
       };
 
-      // Update local/realtime state first so celebration/lock fires immediately
+      // 1. Save submission & lock timing IMMEDIATELY so participants never wait on Drive
       commitState((prev) => ({
         ...prev,
         sessions: prev.sessions.map((s) =>
@@ -721,6 +921,7 @@ export default function App() {
         );
       }
 
+      // 2. Persist authoritative record & timestamp to Supabase FIRST
       if (liveSupabase) {
         const client = getEventClient(config);
         const { error: sessErr } = await client!.from('participant_sessions').update({
@@ -754,27 +955,110 @@ export default function App() {
         }
       }
 
-      // Attempt automatic Drive webhook backup if configured
+      // 3. Decoupled background Google Drive & Sheets upload (never blocks participant UI)
       if (config.gdriveWebhookUrl.trim()) {
-        const driveRes = await syncSubmissionsToDrive(config.gdriveWebhookUrl, [submission]);
-        if (driveRes.ok) {
-          const syncedUrls = driveRes.fileUrlsById?.[submission.id] || [];
-          commitState((prev) => ({
-            ...prev,
-            submissions: prev.submissions.map((sub) =>
-              sub.id === submission.id
-                ? { ...sub, drive_synced: true, file_urls: syncedUrls }
-                : sub
-            ),
-          }));
-          if (liveSupabase) {
-            const client = getEventClient(config);
-            await client
-              ?.from('submissions')
-              .update({ drive_synced: true, file_urls: syncedUrls })
-              .eq('id', submission.id);
+        const webhookUrl = config.gdriveWebhookUrl.trim();
+        const largeFilesMap = params.rawLargeFiles || {};
+        void (async () => {
+          const uploadedDirectUrls: string[] = [...submission.file_urls];
+          const updatedPayloads: Record<string, UploadedFilePayload> = {
+            ...params.filePayloads,
+          };
+          let largeUploadError: string | undefined;
+
+          for (const [qId, rawFile] of Object.entries(largeFilesMap)) {
+            if (!rawFile) continue;
+            const res = await uploadLargeFileToDriveResumable({
+              webhookUrl,
+              file: rawFile,
+              participantName: submission.participant_name,
+              roundNumber: submission.round_number ?? 1,
+              onProgress: (pct) => {
+                commitState((prev) => ({
+                  ...prev,
+                  submissions: prev.submissions.map((sub) =>
+                    sub.id === submission.id && sub.file_payloads?.[qId]
+                      ? {
+                          ...sub,
+                          file_payloads: {
+                            ...sub.file_payloads,
+                            [qId]: { ...sub.file_payloads[qId], uploadProgress: pct },
+                          },
+                        }
+                      : sub
+                  ),
+                }));
+              },
+            });
+            if (res.ok && res.fileUrl) {
+              uploadedDirectUrls.push(res.fileUrl);
+              if (updatedPayloads[qId]) {
+                updatedPayloads[qId] = {
+                  ...updatedPayloads[qId],
+                  driveFileUrl: res.fileUrl,
+                  uploadProgress: 100,
+                };
+              }
+            } else if (!res.ok) {
+              largeUploadError = res.error;
+            }
           }
-        }
+
+          const readySub: SubmissionRecord = {
+            ...submission,
+            file_urls: Array.from(new Set(uploadedDirectUrls)),
+            file_payloads: updatedPayloads,
+          };
+
+          const driveRes = await syncSubmissionsToDrive(webhookUrl, [readySub]);
+          const mergedUrls = Array.from(
+            new Set([
+              ...readySub.file_urls,
+              ...(driveRes.fileUrlsById?.[submission.id] || []),
+            ])
+          );
+
+          if (driveRes.ok) {
+            commitState((prev) => ({
+              ...prev,
+              submissions: prev.submissions.map((sub) =>
+                sub.id === submission.id
+                  ? {
+                      ...sub,
+                      drive_synced: true,
+                      drive_error: largeUploadError,
+                      file_urls: mergedUrls,
+                      file_payloads: updatedPayloads,
+                      sync_attempts: (sub.sync_attempts || 0) + 1,
+                    }
+                  : sub
+              ),
+            }));
+            if (liveSupabase) {
+              const client = getEventClient(config);
+              await client
+                ?.from('submissions')
+                .update({ drive_synced: true, file_urls: mergedUrls })
+                .eq('id', submission.id);
+            }
+          } else {
+            commitState((prev) => ({
+              ...prev,
+              submissions: prev.submissions.map((sub) =>
+                sub.id === submission.id
+                  ? {
+                      ...sub,
+                      drive_synced: false,
+                      drive_error: driveRes.error || largeUploadError,
+                      file_urls: mergedUrls,
+                      file_payloads: updatedPayloads,
+                      sync_attempts: (sub.sync_attempts || 0) + 1,
+                    }
+                  : sub
+              ),
+            }));
+          }
+        })();
       }
     },
     [state.sessions, state.rounds, commitState, appendIncident, liveSupabase, config]
@@ -957,21 +1241,31 @@ export default function App() {
     }
     const res = await syncSubmissionsToDrive(config.gdriveWebhookUrl, unsynced);
 
-    if (res.syncedIds.length > 0) {
+    if (res.syncedIds.length > 0 || (res.errorsById && Object.keys(res.errorsById).length > 0)) {
       commitState((prev) => ({
         ...prev,
-        submissions: prev.submissions.map((sub) =>
-          res.syncedIds.includes(sub.id)
-            ? {
-                ...sub,
-                drive_synced: true,
-                file_urls: res.fileUrlsById?.[sub.id] || sub.file_urls,
-              }
-            : sub
-        ),
+        submissions: prev.submissions.map((sub) => {
+          if (res.syncedIds.includes(sub.id)) {
+            return {
+              ...sub,
+              drive_synced: true,
+              drive_error: undefined,
+              sync_attempts: (sub.sync_attempts || 0) + 1,
+              file_urls: res.fileUrlsById?.[sub.id] || sub.file_urls,
+            };
+          }
+          if (res.errorsById?.[sub.id]) {
+            return {
+              ...sub,
+              drive_error: res.errorsById[sub.id],
+              sync_attempts: (sub.sync_attempts || 0) + 1,
+            };
+          }
+          return sub;
+        }),
       }));
 
-      if (liveSupabase) {
+      if (liveSupabase && res.syncedIds.length > 0) {
         const client = getEventClient(config);
         for (const id of res.syncedIds) {
           await client
@@ -984,7 +1278,9 @@ export default function App() {
         }
       }
 
-      await appendIncident('sync', `Backed up ${res.syncedIds.length} submissions to Google Drive`);
+      if (res.syncedIds.length > 0) {
+        await appendIncident('sync', `Backed up ${res.syncedIds.length} submissions to Google Drive`);
+      }
     }
 
     if (!res.ok) {
@@ -1067,6 +1363,50 @@ export default function App() {
       }
     },
     [commitState, liveSupabase, config]
+  );
+
+  const handleBulkImportQuestions = useCallback(
+    async (roundId: string, drafts: ParsedQuestionDraft[], mode: 'append' | 'replace') => {
+      const existingForRound = state.questions.filter((q) => q.round_id === roundId);
+      const startIndex = mode === 'append' ? existingForRound.length : 0;
+      const newRows: RoundQuestion[] = drafts.map((d, idx) => ({
+        id: makeId('q'),
+        round_id: roundId,
+        order_index: startIndex + idx,
+        question_type: d.question_type,
+        prompt: d.prompt,
+        options: d.question_type === 'mcq' ? d.options : [],
+        points: d.points,
+        is_required: d.is_required,
+      }));
+
+      commitState((prev) => ({
+        ...prev,
+        questions:
+          mode === 'replace'
+            ? [...prev.questions.filter((q) => q.round_id !== roundId), ...newRows]
+            : [...prev.questions, ...newRows],
+      }));
+
+      if (liveSupabase) {
+        const client = getEventClient(config);
+        if (client) {
+          if (mode === 'replace') {
+            await client.from('round_questions').delete().eq('round_id', roundId);
+          }
+          if (newRows.length > 0) {
+            await client.from('round_questions').upsert(newRows);
+          }
+        }
+      }
+
+      const targetRound = state.rounds.find((r) => r.id === roundId);
+      await appendIncident(
+        'sync',
+        `Imported ${newRows.length} question${newRows.length === 1 ? '' : 's'} into Round ${targetRound?.round_number ?? ''} (${mode})`
+      );
+    },
+    [state.questions, state.rounds, commitState, liveSupabase, config, appendIncident]
   );
 
   const handleDeleteQuestion = useCallback(
@@ -1171,10 +1511,13 @@ export default function App() {
 
   return (
     <div className="relative min-h-screen bg-[#050508] text-[#F8FAFC]">
-      {/* Always-Alive Ambient Canvas (pointer-events: none, z-index: 0) */}
+      {/* Always-Alive Seasonal Ambient Canvas (pointer-events: none, z-index: 0) */}
       <AmbientCanvas
         tensionLevel={view === 'portal' ? 0.14 : tensionLevel}
         intensifyVines={view === 'arena' || view === 'projector'}
+        season={activeSeason}
+        burstSeq={seasonBurstSeq}
+        quietMode={view === 'arena'}
       />
 
       {showPreloader && <ClockPreloader onComplete={() => setShowPreloader(false)} />}
@@ -1219,7 +1562,11 @@ export default function App() {
           remainingRatio={remainingRatio}
           onSelectRound={setSelectedRoundId}
           onJoinRound={async (roundId) => {
-            if (!participantIdentity?.rosterId) return;
+            if (!participantIdentity?.rosterId) {
+              throw new Error(
+                'Your registration link could not be found. Please log out and verify with your Pass ID on the Check-In screen.'
+              );
+            }
             const res = await handleEnterArena({
               participantName: participantIdentity.participantName,
               rosterId: participantIdentity.rosterId,
@@ -1260,6 +1607,7 @@ export default function App() {
               onSyncAllToDrive={handleSyncAllToDrive}
               onUpdateRound={handleUpdateRound}
               onUpsertQuestion={handleUpsertQuestion}
+              onBulkImportQuestions={handleBulkImportQuestions}
               onDeleteQuestion={handleDeleteQuestion}
               onReorderQuestions={handleReorderQuestions}
               onResetRoundSessions={handleResetRoundSessions}
@@ -1270,8 +1618,8 @@ export default function App() {
 
       {view === 'projector' && (
         <StaffAuthGate
-          title="Stage Projector Display"
-          subtitle="Sign in with Event-Head Login to display live stage telemetry and participant progress."
+          title="Projector Access"
+          subtitle=""
           onReturnPortal={() => navigate('portal')}
         >
           {() => (
@@ -1289,6 +1637,71 @@ export default function App() {
             />
           )}
         </StaffAuthGate>
+      )}
+
+      {/* Medium-sized floating side timer (admin view only; projector has its main stage clock) */}
+      {!showFrostRest &&
+        !showPreloader &&
+        view === 'admin' &&
+        activeRound &&
+        (activeRound.status === 'live' || activeRound.status === 'paused') && (
+          <FloatingSideTimer
+            round={activeRound}
+            remainingSeconds={remainingSeconds}
+            remainingRatio={remainingRatio}
+            tensionLevel={tensionLevel}
+            onClick={() => navigate('projector')}
+          />
+        )}
+
+      {/* Interactive Frosted Mini Character Strip inside Portal & Admin dashboards */}
+      {!showFrostRest && !showPreloader && (view === 'portal' || view === 'admin') && (
+        <SeasonalCharacterStrip
+          season={activeSeason}
+          seasonMode={seasonMode}
+          onSeasonModeChange={handleSeasonModeChange}
+          onTriggerBurst={handleTriggerSeasonBurst}
+          onOpenRestView={() => setShowFrostRest(true)}
+        />
+      )}
+
+      {/* Subtle Seasonal Rest Diorama quick trigger button */}
+      {!showFrostRest && !showPreloader && view !== 'arena' && (
+        <button
+          type="button"
+          onClick={() => setShowFrostRest(true)}
+          title={`Open ${activeSeason.label} Rest View`}
+          aria-label={`Open ${activeSeason.label} Rest View`}
+          className="fixed bottom-4 right-4 z-30 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border bg-[#071322]/85 shadow-[0_6px_20px_rgba(0,0,0,0.45)] backdrop-blur-md transition-all hover:scale-105"
+          style={{
+            borderColor: `${activeSeason.accent}55`,
+            color: activeSeason.accent,
+          }}
+        >
+          {activeSeason.id === 'new_year' ? (
+            <PartyPopper className="h-4 w-4" />
+          ) : activeSeason.id === 'pongal' ? (
+            <Sun className="h-4 w-4" />
+          ) : activeSeason.id === 'hawkins' ? (
+            <Sparkles className="h-4 w-4" />
+          ) : (
+            <Snowflake className="h-4 w-4" />
+          )}
+        </button>
+      )}
+
+      {/* Seasonal Interactive Real World vs Upside Down Rest Diorama */}
+      {showFrostRest && (
+        <FrostDioramaOverlay
+          activeRound={activeRound}
+          remainingSeconds={remainingSeconds}
+          remainingRatio={remainingRatio}
+          tensionLevel={tensionLevel}
+          showTimer={view === 'admin' || view === 'projector'}
+          seasonMode={seasonMode}
+          onSeasonModeChange={handleSeasonModeChange}
+          onDismiss={() => setShowFrostRest(false)}
+        />
       )}
     </div>
   );

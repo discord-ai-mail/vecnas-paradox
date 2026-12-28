@@ -1,5 +1,13 @@
-import { useEffect, useState } from 'react';
-import { CalendarClock, Check, Clock, RotateCcw } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Calendar,
+  CalendarClock,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  RotateCcw,
+} from 'lucide-react';
 import type { EventRound } from '../types/event';
 import { formatClock, formatScheduledTime } from '../lib/formatters';
 
@@ -23,10 +31,55 @@ const QUICK_START_OFFSETS_MIN = [
   { label: 'In 30m', minutes: 30 },
   { label: 'In 1h', minutes: 60 },
 ];
+const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
 
 function toDateStr(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function parseDateStr(dateStr: string): Date | null {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  if (!y || !m || !d) return null;
+  const result = new Date(y, m - 1, d);
+  return Number.isNaN(result.getTime()) ? null : result;
+}
+
+function formatReadableDate(dateStr: string, todayStr: string, tomorrowStr: string): string {
+  if (dateStr === todayStr) {
+    const d = parseDateStr(dateStr);
+    return d
+      ? `Today · ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
+      : 'Today';
+  }
+  if (dateStr === tomorrowStr) {
+    const d = parseDateStr(dateStr);
+    return d
+      ? `Tomorrow · ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
+      : 'Tomorrow';
+  }
+  const d = parseDateStr(dateStr);
+  if (!d) return 'Pick date';
+  return d.toLocaleDateString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
 }
 
 function getTodayDateStr(): string {
@@ -68,6 +121,259 @@ function partsToDate(dateStr: string, hour12: number, minute: number, ampm: 'AM'
   if (ampm === 'PM') hrs24 += 12;
   const result = new Date(y, m - 1, d, hrs24, minute, 0, 0);
   return Number.isNaN(result.getTime()) ? null : result;
+}
+
+interface PremiumCalendarPickerProps {
+  value: string;
+  todayStr: string;
+  tomorrowStr: string;
+  onChange: (nextDateStr: string) => void;
+}
+
+function PremiumCalendarPicker({
+  value,
+  todayStr,
+  tomorrowStr,
+  onChange,
+}: PremiumCalendarPickerProps) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const selectedDate = useMemo(() => parseDateStr(value) ?? new Date(), [value]);
+  const [viewYear, setViewYear] = useState(selectedDate.getFullYear());
+  const [viewMonth, setViewMonth] = useState(selectedDate.getMonth());
+
+  useEffect(() => {
+    if (open) {
+      setViewYear(selectedDate.getFullYear());
+      setViewMonth(selectedDate.getMonth());
+    }
+  }, [open, selectedDate]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [open]);
+
+  const calendarCells = useMemo(() => {
+    const firstDay = new Date(viewYear, viewMonth, 1).getDay();
+    const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+    const prevMonthDays = new Date(viewYear, viewMonth, 0).getDate();
+    const cells: {
+      dateStr: string;
+      day: number;
+      inCurrentMonth: boolean;
+      isPast: boolean;
+    }[] = [];
+
+    for (let i = firstDay - 1; i >= 0; i--) {
+      const dayNum = prevMonthDays - i;
+      const d = new Date(viewYear, viewMonth - 1, dayNum);
+      const ds = toDateStr(d);
+      cells.push({ dateStr: ds, day: dayNum, inCurrentMonth: false, isPast: ds < todayStr });
+    }
+
+    for (let dayNum = 1; dayNum <= daysInMonth; dayNum++) {
+      const d = new Date(viewYear, viewMonth, dayNum);
+      const ds = toDateStr(d);
+      cells.push({ dateStr: ds, day: dayNum, inCurrentMonth: true, isPast: ds < todayStr });
+    }
+
+    const trailing = (7 - (cells.length % 7)) % 7;
+    for (let dayNum = 1; dayNum <= trailing; dayNum++) {
+      const d = new Date(viewYear, viewMonth + 1, dayNum);
+      const ds = toDateStr(d);
+      cells.push({ dateStr: ds, day: dayNum, inCurrentMonth: false, isPast: ds < todayStr });
+    }
+
+    return cells;
+  }, [viewYear, viewMonth, todayStr]);
+
+  const goPrevMonth = () => {
+    if (viewMonth === 0) {
+      setViewYear((y) => y - 1);
+      setViewMonth(11);
+    } else {
+      setViewMonth((m) => m - 1);
+    }
+  };
+
+  const goNextMonth = () => {
+    if (viewMonth === 11) {
+      setViewYear((y) => y + 1);
+      setViewMonth(0);
+    } else {
+      setViewMonth((m) => m + 1);
+    }
+  };
+
+  const isPrevDisabled = (() => {
+    const today = parseDateStr(todayStr) ?? new Date();
+    return viewYear < today.getFullYear() || (viewYear === today.getFullYear() && viewMonth <= today.getMonth());
+  })();
+
+  return (
+    <div ref={containerRef} className="relative space-y-2">
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            onChange(todayStr);
+            setOpen(false);
+          }}
+          className={`cursor-pointer rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
+            value === todayStr
+              ? 'border-[#00F0FF]/55 bg-[#00F0FF]/12 text-[#00F0FF]'
+              : 'border-white/10 bg-[#050508] text-[#94A3B8] hover:border-white/25 hover:text-white'
+          }`}
+        >
+          Today
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            onChange(tomorrowStr);
+            setOpen(false);
+          }}
+          className={`cursor-pointer rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
+            value === tomorrowStr
+              ? 'border-[#00F0FF]/55 bg-[#00F0FF]/12 text-[#00F0FF]'
+              : 'border-white/10 bg-[#050508] text-[#94A3B8] hover:border-white/25 hover:text-white'
+          }`}
+        >
+          Tomorrow
+        </button>
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          aria-label="Open calendar date picker"
+          className={`flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-all ${
+            open
+              ? 'border-[#00F0FF]/70 bg-[#00F0FF]/10 text-[#F8FAFC] shadow-[0_0_20px_rgba(0,240,255,0.14)]'
+              : 'border-white/15 bg-[#050508] text-[#F8FAFC] hover:border-[#00F0FF]/45'
+          }`}
+        >
+          <span className="flex min-w-0 items-center gap-2 truncate">
+            <Calendar className="h-3.5 w-3.5 shrink-0 text-[#00F0FF]" />
+            <span className="truncate">{formatReadableDate(value, todayStr, tomorrowStr)}</span>
+          </span>
+          <ChevronRight
+            className={`h-3.5 w-3.5 shrink-0 text-[#64748B] transition-transform ${
+              open ? 'rotate-90 text-[#00F0FF]' : ''
+            }`}
+          />
+        </button>
+      </div>
+
+      {open && (
+        <div className="absolute left-0 right-0 z-30 mt-1 overflow-hidden rounded-xl border border-white/15 bg-[#080E18]/98 p-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.85)] backdrop-blur-xl">
+          {/* Month / Year Header */}
+          <div className="mb-3 flex items-center justify-between">
+            <button
+              type="button"
+              disabled={isPrevDisabled}
+              onClick={goPrevMonth}
+              aria-label="Previous month"
+              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-white/10 bg-[#050508] text-[#CBD5E1] transition-colors hover:border-[#00F0FF]/45 hover:text-[#00F0FF] disabled:cursor-not-allowed disabled:opacity-30"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <div className="text-center">
+              <span className="font-display text-sm font-semibold text-[#F8FAFC]">
+                {MONTH_NAMES[viewMonth]}
+              </span>{' '}
+              <span className="font-mono text-xs text-[#94A3B8]">{viewYear}</span>
+            </div>
+            <button
+              type="button"
+              onClick={goNextMonth}
+              aria-label="Next month"
+              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-white/10 bg-[#050508] text-[#CBD5E1] transition-colors hover:border-[#00F0FF]/45 hover:text-[#00F0FF]"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* Weekday Labels */}
+          <div className="mb-1.5 grid grid-cols-7 gap-1 text-center">
+            {WEEKDAYS.map((day) => (
+              <span
+                key={day}
+                className="font-mono text-[10px] font-medium uppercase tracking-wider text-[#64748B]"
+              >
+                {day}
+              </span>
+            ))}
+          </div>
+
+          {/* Days Grid */}
+          <div className="grid grid-cols-7 gap-1">
+            {calendarCells.map((cell) => {
+              const isSelected = cell.dateStr === value;
+              const isToday = cell.dateStr === todayStr;
+              return (
+                <button
+                  key={cell.dateStr}
+                  type="button"
+                  disabled={cell.isPast}
+                  onClick={() => {
+                    onChange(cell.dateStr);
+                    setOpen(false);
+                  }}
+                  className={`relative flex h-8 w-full items-center justify-center rounded-lg font-mono text-xs tabular-nums transition-all ${
+                    isSelected
+                      ? 'cursor-pointer bg-[#00F0FF] font-bold text-[#050508] shadow-[0_0_16px_rgba(0,240,255,0.45)]'
+                      : cell.isPast
+                        ? 'cursor-not-allowed text-[#334155]'
+                        : cell.inCurrentMonth
+                          ? 'cursor-pointer text-[#E2E8F0] hover:bg-white/10 hover:text-white'
+                          : 'cursor-pointer text-[#475569] hover:bg-white/5 hover:text-[#94A3B8]'
+                  } ${isToday && !isSelected ? 'ring-1 ring-[#00F0FF]/55 text-[#00F0FF]' : ''}`}
+                >
+                  {cell.day}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Footer Quick Shortcuts */}
+          <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-2.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => {
+                onChange(todayStr);
+                setOpen(false);
+              }}
+              className="cursor-pointer font-medium text-[#00F0FF] hover:underline"
+            >
+              Jump to Today
+            </button>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="cursor-pointer text-[#94A3B8] hover:text-white"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function RoundSchedulePanel({
@@ -135,12 +441,9 @@ export function RoundSchedulePanel({
             end_time: null,
             ...(round.status === 'closed' ? { status: 'scheduled', remaining_on_pause: null } : {}),
           },
-          `Round ${round.round_number} duration set to ${durationMins} min (manual start)`
+          `Round ${round.round_number} duration set to ${durationMins} min`
         );
-        onNotice(
-          'ok',
-          `Saved Round ${round.round_number}: ${durationMins} min duration (manual start).`
-        );
+        onNotice('ok', `Saved Round ${round.round_number}: ${durationMins} min duration.`);
         return;
       }
 
@@ -188,7 +491,7 @@ export function RoundSchedulePanel({
           remaining_on_pause: null,
           ...(round.status !== 'live' ? { status: 'scheduled' } : {}),
         },
-        `Round ${round.round_number} schedule cleared (manual launch)`
+        `Round ${round.round_number} schedule cleared`
       );
       onNotice('ok', `Cleared schedule for Round ${round.round_number}. Use "Open Rift Now" when ready.`);
     } finally {
@@ -202,7 +505,7 @@ export function RoundSchedulePanel({
         <div className="flex items-center gap-2">
           <CalendarClock className="h-4 w-4 text-[#00F0FF]" />
           <h3 className="font-display text-base font-semibold text-[#F8FAFC]">
-            Easy Schedule &amp; Duration
+            Schedule
           </h3>
         </div>
         <span className="font-mono text-[11px] text-[#94A3B8]">
@@ -210,10 +513,9 @@ export function RoundSchedulePanel({
         </span>
       </div>
 
-      {/* 1. Round Duration in Minutes */}
+      {/* 1. Round Duration Presets & Stepper */}
       <div className="space-y-2.5">
-        <div className="flex items-center justify-between">
-          <label className="text-xs font-medium text-[#CBD5E1]">Round Length (Minutes)</label>
+        <div className="flex items-center justify-end">
           <span className="font-mono text-xs text-[#00F0FF] tabular-nums">
             {durationMins} min ({formatClock(draftDurationSec)})
           </span>
@@ -273,7 +575,7 @@ export function RoundSchedulePanel({
         </div>
       </div>
 
-      {/* 2. Launch Mode Switcher: Manual vs Auto-Scheduled */}
+      {/* 2. Start Mode Switcher */}
       <div className="space-y-3 border-t border-white/10 pt-4">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-medium text-[#CBD5E1]">Start Mode</span>
@@ -285,7 +587,7 @@ export function RoundSchedulePanel({
                 !scheduleEnabled ? 'bg-[#101927] text-[#F8FAFC]' : 'text-[#94A3B8] hover:text-white'
               }`}
             >
-              Manual Start
+              Now
             </button>
             <button
               type="button"
@@ -301,15 +603,15 @@ export function RoundSchedulePanel({
 
         {!scheduleEnabled ? (
           <p className="rounded-lg border border-white/10 bg-[#050508] px-3.5 py-2.5 text-xs text-[#94A3B8]">
-            Manual mode: Click <strong className="text-[#F8FAFC]">Open Rift Now</strong> whenever you
-            are ready. End time is automatically calculated from your{' '}
+            Click <strong className="text-[#F8FAFC]">Open Rift Now</strong> when ready. End time is
+            automatically calculated from your{' '}
             <strong className="text-[#00F0FF]">{durationMins} min</strong> duration.
           </p>
         ) : (
           <div className="space-y-3.5">
             {/* Quick Start Offset Chips */}
             <div>
-              <span className="mb-1.5 block text-[11px] text-[#94A3B8]">Quick Start In:</span>
+              <span className="mb-1.5 block text-[11px] text-[#94A3B8]">Quick Start In</span>
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
                 {QUICK_START_OFFSETS_MIN.map((item) => (
                   <button
@@ -324,41 +626,15 @@ export function RoundSchedulePanel({
               </div>
             </div>
 
-            {/* Day Toggle + Date Picker */}
+            {/* Premium Custom Calendar Date Picker */}
             <div className="space-y-1.5">
-              <span className="block text-[11px] text-[#94A3B8]">Day</span>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setDateStr(todayStr)}
-                  className={`cursor-pointer rounded-lg border py-2 text-xs font-medium transition-colors ${
-                    dateStr === todayStr
-                      ? 'border-[#00F0FF]/50 bg-[#00F0FF]/12 text-[#00F0FF]'
-                      : 'border-white/10 bg-[#050508] text-[#94A3B8] hover:text-white'
-                  }`}
-                >
-                  Today
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDateStr(tomorrowStr)}
-                  className={`cursor-pointer rounded-lg border py-2 text-xs font-medium transition-colors ${
-                    dateStr === tomorrowStr
-                      ? 'border-[#00F0FF]/50 bg-[#00F0FF]/12 text-[#00F0FF]'
-                      : 'border-white/10 bg-[#050508] text-[#94A3B8] hover:text-white'
-                  }`}
-                >
-                  Tomorrow
-                </button>
-                <input
-                  type="date"
-                  value={dateStr}
-                  onChange={(e) => setDateStr(e.target.value)}
-                  style={{ colorScheme: 'dark' }}
-                  aria-label="Custom date"
-                  className="rounded-lg border border-white/15 bg-[#050508] px-2.5 py-2 font-mono text-[11px] text-[#F8FAFC] focus:border-[#00F0FF] focus:outline-none"
-                />
-              </div>
+              <span className="block text-[11px] text-[#94A3B8]">Date</span>
+              <PremiumCalendarPicker
+                value={dateStr}
+                todayStr={todayStr}
+                tomorrowStr={tomorrowStr}
+                onChange={setDateStr}
+              />
             </div>
 
             {/* Simple Hour : Minute + AM/PM Clock Selector */}
@@ -460,7 +736,7 @@ export function RoundSchedulePanel({
             disabled={saving}
             onClick={() => void handleClearSchedule()}
             className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-[#050508] px-3.5 py-2.5 text-xs font-medium text-[#CBD5E1] transition-colors hover:border-white/30 hover:text-white disabled:opacity-50"
-            title="Clear scheduled start time and switch to manual launch"
+            title="Clear scheduled start time"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Clear

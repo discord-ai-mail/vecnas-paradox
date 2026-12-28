@@ -587,7 +587,7 @@ export function EntryPortal({
             <div className="flex flex-col justify-between gap-4 border-b border-white/10 pb-5 sm:flex-row sm:items-center">
               <div>
                 <h2 className="font-display text-xl font-semibold text-[#F8FAFC]">
-                  Participant Login
+                  Login
                 </h2>
               </div>
 
@@ -606,7 +606,7 @@ export function EntryPortal({
                       : 'text-[#94A3B8] hover:text-white'
                   }`}
                 >
-                  Pass / Lookup
+                  Pass
                 </button>
                 <button
                   type="button"
@@ -623,7 +623,7 @@ export function EntryPortal({
                       : 'text-[#94A3B8] hover:text-white'
                   }`}
                 >
-                  Desk / On-Spot
+                  Onspot
                 </button>
                 <button
                   type="button"
@@ -756,7 +756,7 @@ export function EntryPortal({
                         type="email"
                         value={onspotEmail}
                         onChange={(e) => setOnspotEmail(e.target.value)}
-                        placeholder="you@college.edu"
+                        placeholder="Registered email"
                         className="w-full rounded-lg border border-white/15 bg-[#050508] px-3.5 py-2.5 text-sm text-[#F8FAFC] placeholder-[#64748B] focus:border-[#00F0FF] focus:outline-none"
                       />
                     </div>
@@ -818,7 +818,7 @@ export function EntryPortal({
                       type="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="you@college.edu"
+                      placeholder="Registered email"
                       className="w-full rounded-lg border border-white/15 bg-[#050508] px-3.5 py-2.5 text-sm text-[#F8FAFC] placeholder-[#64748B] focus:border-[#00F0FF] focus:outline-none"
                     />
                   </div>
@@ -1314,22 +1314,57 @@ export function EntryPortal({
                       !item.summary.hasSession &&
                       item.summary.access.kind === 'scheduled_waiting'
                   );
+                  const primaryBelongsToActiveRound = Boolean(
+                    modalPrimarySession &&
+                      rounds.some((r) => r.id === modalPrimarySession.round_id)
+                  );
 
                   return (
                     <>
                       {liveNext && modalRoster && (
                         <button
                           type="button"
-                          onClick={() => {
-                            setUserPickedRoundId(liveNext.round.id);
-                            setMatchedRoster(modalRoster);
-                            setStatusModal(null);
+                          disabled={submitting}
+                          onClick={async () => {
+                            setErrorMsg(null);
+                            setSubmitting(true);
+                            try {
+                              const res = await onEnterArena({
+                                participantName: modalRoster.display_name,
+                                rosterId: modalRoster.id,
+                                avatarCharacter: selectedCharacter,
+                                roundId: liveNext.round.id,
+                              });
+                              setUserPickedRoundId(res.session.round_id);
+                              setMatchedRoster(modalRoster);
+                              setStatusModal(null);
+                              if (res.status === 'existing_session') {
+                                onResumeSession(res.session.id, res.session.round_id);
+                              }
+                            } catch (err) {
+                              setErrorMsg(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Unable to enter this round right now.'
+                              );
+                            } finally {
+                              setSubmitting(false);
+                            }
                           }}
-                          className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#E71D36] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#c8182e]"
+                          className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#E71D36] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#c8182e] disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <ArrowRight className="h-4 w-4" />
-                          <span>Continue to Round {liveNext.round.round_number}</span>
+                          <span>
+                            {submitting
+                              ? `Entering Round ${liveNext.round.round_number}...`
+                              : `Enter Round ${liveNext.round.round_number} Now`}
+                          </span>
                         </button>
+                      )}
+                      {errorMsg && (
+                        <p className="rounded-md border border-[#E71D36]/40 bg-[#E71D36]/10 px-3 py-2 text-center text-xs text-[#FCA5A5]">
+                          {errorMsg}
+                        </p>
                       )}
 
                       {!liveNext && scheduledNext && (
@@ -1353,7 +1388,7 @@ export function EntryPortal({
                         </div>
                       )}
 
-                      {modalPrimarySession && (
+                      {modalPrimarySession && primaryBelongsToActiveRound && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1372,7 +1407,7 @@ export function EntryPortal({
                             {modalPrimarySession.escape_status === 'escaped_real_world' ||
                             modalPrimarySession.escape_status === 'trapped_upside_down'
                               ? 'View Round Result'
-                              : 'Login to Enter Arena'}
+                              : 'Resume Active Round'}
                           </span>
                         </button>
                       )}

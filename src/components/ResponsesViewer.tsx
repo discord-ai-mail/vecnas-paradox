@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check,
+  Clock,
   CloudUpload,
   Code2,
   Copy,
@@ -9,12 +10,16 @@ import {
   ExternalLink,
   FileCode2,
   FileText,
+  FolderOpen,
+  Gauge,
   Image as ImageIcon,
   LayoutGrid,
+  Link2,
   List,
   Paperclip,
   Search,
   Table2,
+  Trophy,
   X,
 } from 'lucide-react';
 import type {
@@ -25,6 +30,7 @@ import type {
   UploadedFilePayload,
 } from '../types/event';
 import { isValidHttpUrl } from '../lib/config';
+import { loadDriveLinks } from '../lib/driveSync';
 import { formatBytes, formatClock } from '../lib/formatters';
 import { CharacterAvatar } from './CharacterAvatar';
 
@@ -41,6 +47,7 @@ interface ResponsesViewerProps {
 
 type ViewMode = 'form' | 'question' | 'table';
 type StatusFilter = 'all' | 'escaped' | 'trapped' | 'pending_drive' | 'synced_drive';
+type SortMode = 'latest' | 'fastest' | 'slowest' | 'most_answered' | 'name';
 
 function looksLikeCode(text: string): boolean {
   if (!text || text.length < 18) return false;
@@ -133,19 +140,21 @@ interface ResponseAnswerCardProps {
   questionId: string;
   answerValue: string;
   filePayload?: UploadedFilePayload;
+  externalLink?: string;
   driveUrls?: string[];
   compact?: boolean;
 }
 
 /**
  * Reusable rich answer card rendering code blocks (with line numbers & copy),
- * file uploads (inline preview, safe download, Drive link), MCQ badges, and formatted text.
+ * file uploads (inline preview, safe download, Drive link), external links, MCQ badges, and formatted text.
  */
 export function ResponseAnswerCard({
   question,
   questionId,
   answerValue,
   filePayload,
+  externalLink,
   driveUrls = [],
   compact = false,
 }: ResponseAnswerCardProps) {
@@ -155,9 +164,10 @@ export function ResponseAnswerCard({
 
   const qType = question?.question_type;
   const promptText = question?.prompt || `Question ${questionId.slice(0, 8)}`;
-  const isFile = qType === 'file_upload' || Boolean(filePayload);
+  const isFile = qType === 'file_upload' || Boolean(filePayload) || Boolean(externalLink);
   const isCode = !isFile && (qType === 'cipher' || looksLikeCode(answerValue));
   const safeDriveUrls = driveUrls.filter((u) => isValidHttpUrl(u));
+  const safeExternalLink = externalLink && isValidHttpUrl(externalLink) ? externalLink.trim() : undefined;
 
   const decodedTextPreview = useMemo(() => {
     if (!showTextPreview || !filePayload || !isTextLikeFile(filePayload)) return '';
@@ -244,7 +254,7 @@ export function ResponseAnswerCard({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {isTextLikeFile(filePayload) && (
+                    {filePayload.base64 && isTextLikeFile(filePayload) && (
                       <button
                         type="button"
                         onClick={() => setShowTextPreview((prev) => !prev)}
@@ -253,14 +263,32 @@ export function ResponseAnswerCard({
                         {showTextPreview ? 'Hide Code/Text' : 'Preview Code/Text'}
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => downloadUploadedFile(filePayload)}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#00F0FF]/40 bg-[#00F0FF]/10 px-2.5 py-1 text-[11px] font-medium text-[#00F0FF] hover:bg-[#00F0FF]/20"
-                    >
-                      <Download className="h-3 w-3" />
-                      Download
-                    </button>
+                    {filePayload.base64 ? (
+                      <button
+                        type="button"
+                        onClick={() => downloadUploadedFile(filePayload)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#00F0FF]/40 bg-[#00F0FF]/10 px-2.5 py-1 text-[11px] font-medium text-[#00F0FF] hover:bg-[#00F0FF]/20"
+                      >
+                        <Download className="h-3 w-3" />
+                        Download
+                      </button>
+                    ) : filePayload.driveFileUrl && isValidHttpUrl(filePayload.driveFileUrl) ? (
+                      <a
+                        href={filePayload.driveFileUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-md border border-[#00F0FF]/40 bg-[#00F0FF]/10 px-2.5 py-1 text-[11px] font-medium text-[#00F0FF] hover:bg-[#00F0FF]/20"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        Open in Drive
+                      </a>
+                    ) : (
+                      <span className="font-mono text-[11px] text-[#FCD34D]">
+                        {typeof filePayload.uploadProgress === 'number' && filePayload.uploadProgress < 100
+                          ? `Uploading ${filePayload.uploadProgress}%`
+                          : 'Direct Drive upload'}
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -311,6 +339,18 @@ export function ResponseAnswerCard({
               </div>
             )}
 
+            {safeExternalLink && (
+              <a
+                href={safeExternalLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[#34D399]/35 bg-[#34D399]/10 px-2.5 py-1.5 text-[11px] font-medium text-[#34D399] hover:bg-[#34D399]/20"
+              >
+                <Link2 className="h-3 w-3 shrink-0" />
+                <span className="truncate">{safeExternalLink}</span>
+              </a>
+            )}
+
             {safeDriveUrls.length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {safeDriveUrls.map((url, idx) => (
@@ -322,7 +362,7 @@ export function ResponseAnswerCard({
                     className="inline-flex items-center gap-1.5 rounded-md border border-[#00F0FF]/35 bg-[#00F0FF]/10 px-2.5 py-1 text-[11px] font-medium text-[#00F0FF] hover:bg-[#00F0FF]/20"
                   >
                     <ExternalLink className="h-3 w-3" />
-                    Open Drive File {safeDriveUrls.length > 1 ? idx + 1 : ''}
+                    Open Link {safeDriveUrls.length > 1 ? idx + 1 : ''}
                   </a>
                 ))}
               </div>
@@ -393,8 +433,10 @@ export function ResponsesViewer({
   const [viewMode, setViewMode] = useState<ViewMode>('form');
   const [scopeRound, setScopeRound] = useState<'active' | 'all'>('active');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [sortMode, setSortMode] = useState<SortMode>('latest');
   const [search, setSearch] = useState('');
   const [selectedQuestionId, setSelectedQuestionId] = useState<string>('');
+  const driveLinks = loadDriveLinks();
 
   const scopedRoundIds = useMemo(
     () =>
@@ -432,9 +474,79 @@ export function ResponsesViewer({
     return map;
   }, [rounds]);
 
+  const roundDurationById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of rounds) map.set(r.id, Math.max(1, r.duration_seconds || 1800));
+    return map;
+  }, [rounds]);
+
+  const countAnswered = (sub: SubmissionRecord) =>
+    Object.values(sub.answers || {}).filter((v) => String(v ?? '').trim()).length;
+
+  const speedRankBySubId = useMemo(() => {
+    const scoped = submissions
+      .filter((s) => scopedRoundIds.includes(s.round_id))
+      .sort((a, b) => (a.time_taken_seconds || 0) - (b.time_taken_seconds || 0));
+    const map = new Map<string, number>();
+    scoped.forEach((s, idx) => map.set(s.id, idx + 1));
+    return map;
+  }, [submissions, scopedRoundIds]);
+
+  const scopedStats = useMemo(() => {
+    const scoped = submissions.filter((s) => scopedRoundIds.includes(s.round_id));
+    if (scoped.length === 0) {
+      return {
+        fastestSec: 0,
+        avgSec: 0,
+        avgSecPerQ: 0,
+        syncedCount: 0,
+        pendingCount: 0,
+        fastestName: '',
+        speedBars: [] as Array<{
+          id: string;
+          sessionId: string;
+          name: string;
+          timeSec: number;
+          ratioPct: number;
+          secPerQ: number;
+          escaped: boolean;
+        }>,
+      };
+    }
+    const sorted = [...scoped].sort(
+      (a, b) => (a.time_taken_seconds || 0) - (b.time_taken_seconds || 0)
+    );
+    const totalSec = scoped.reduce((acc, s) => acc + Math.max(0, s.time_taken_seconds || 0), 0);
+    const totalAns = scoped.reduce((acc, s) => acc + countAnswered(s), 0);
+    const syncedCount = scoped.filter((s) => s.drive_synced).length;
+    return {
+      fastestSec: Math.max(0, sorted[0].time_taken_seconds || 0),
+      fastestName: sorted[0].participant_name,
+      avgSec: Math.round(totalSec / scoped.length),
+      avgSecPerQ: totalAns > 0 ? Math.round((totalSec / totalAns) * 10) / 10 : 0,
+      syncedCount,
+      pendingCount: scoped.length - syncedCount,
+      speedBars: sorted.slice(0, 12).map((s) => {
+        const dur = roundDurationById.get(s.round_id) || 1800;
+        const ans = countAnswered(s);
+        const sess = sessionById.get(s.session_id);
+        const esc = (s.escape_status || sess?.escape_status) === 'escaped_real_world';
+        return {
+          id: s.id,
+          sessionId: s.session_id,
+          name: s.participant_name,
+          timeSec: Math.max(0, s.time_taken_seconds || 0),
+          ratioPct: Math.min(100, Math.max(6, Math.round(((s.time_taken_seconds || 0) / dur) * 100))),
+          secPerQ: ans > 0 ? Math.round(((s.time_taken_seconds || 0) / ans) * 10) / 10 : 0,
+          escaped: esc,
+        };
+      }),
+    };
+  }, [submissions, scopedRoundIds, roundDurationById, sessionById]);
+
   const filteredSubmissions = useMemo(() => {
     const term = search.trim().toLowerCase();
-    return submissions
+    const list = submissions
       .filter((sub) => scopedRoundIds.includes(sub.round_id))
       .filter((sub) => {
         const sess = sessionById.get(sub.session_id);
@@ -448,15 +560,27 @@ export function ResponsesViewer({
         for (const v of Object.values(sub.answers || {})) {
           if (String(v).toLowerCase().includes(term)) return true;
         }
+        if (sub.external_links) {
+          for (const l of Object.values(sub.external_links)) {
+            if (String(l).toLowerCase().includes(term)) return true;
+          }
+        }
         if (sub.file_payloads) {
           for (const f of Object.values(sub.file_payloads)) {
             if (f.name.toLowerCase().includes(term)) return true;
           }
         }
         return false;
-      })
-      .sort((a, b) => new Date(b.submitted_at).getTime() - new Date(a.submitted_at).getTime());
-  }, [submissions, scopedRoundIds, statusFilter, search, sessionById]);
+      });
+
+    return [...list].sort((a, b) => {
+      if (sortMode === 'fastest') return (a.time_taken_seconds || 0) - (b.time_taken_seconds || 0);
+      if (sortMode === 'slowest') return (b.time_taken_seconds || 0) - (a.time_taken_seconds || 0);
+      if (sortMode === 'most_answered') return countAnswered(b) - countAnswered(a);
+      if (sortMode === 'name') return a.participant_name.localeCompare(b.participant_name);
+      return new Date(b.submitted_at).getTime() - new Date(a.submitted_at).getTime();
+    });
+  }, [submissions, scopedRoundIds, statusFilter, sortMode, search, sessionById]);
 
   const unsyncedCount = submissions.filter((s) => !s.drive_synced).length;
   const totalScopedSessions = sessions.filter((s) => scopedRoundIds.includes(s.round_id)).length;
@@ -518,24 +642,131 @@ export function ResponsesViewer({
 
   return (
     <section className="mt-6 space-y-5">
+      {/* Timing, Speed & Storage Analytics Strip */}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-xl border border-white/10 bg-[#0A101A]/95 p-4">
+          <div className="flex items-center gap-2 text-[11px] text-[#94A3B8]">
+            <Trophy className="h-3.5 w-3.5 text-[#00F0FF]" />
+            Fastest Submission
+          </div>
+          <p className="mt-1.5 font-mono text-xl font-bold tabular-nums text-[#F8FAFC]">
+            {filteredSubmissions.length > 0 ? formatClock(scopedStats.fastestSec) : '—'}
+          </p>
+          <p className="truncate text-[11px] text-[#64748B]">
+            {scopedStats.fastestName || 'No submissions yet'}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-white/10 bg-[#0A101A]/95 p-4">
+          <div className="flex items-center gap-2 text-[11px] text-[#94A3B8]">
+            <Clock className="h-3.5 w-3.5 text-[#34D399]" />
+            Average Completion
+          </div>
+          <p className="mt-1.5 font-mono text-xl font-bold tabular-nums text-[#F8FAFC]">
+            {filteredSubmissions.length > 0 ? formatClock(scopedStats.avgSec) : '—'}
+          </p>
+          <p className="text-[11px] text-[#64748B]">
+            Joined: {totalScopedSessions} · Submitted: {scopedStats.syncedCount + scopedStats.pendingCount}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-white/10 bg-[#0A101A]/95 p-4">
+          <div className="flex items-center gap-2 text-[11px] text-[#94A3B8]">
+            <Gauge className="h-3.5 w-3.5 text-[#F59E0B]" />
+            Average Pace
+          </div>
+          <p className="mt-1.5 font-mono text-xl font-bold tabular-nums text-[#F8FAFC]">
+            {scopedStats.avgSecPerQ > 0 ? `${scopedStats.avgSecPerQ}s / Q` : '—'}
+          </p>
+          <p className="text-[11px] text-[#64748B]">
+            Submission time locked
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-white/10 bg-[#0A101A]/95 p-4">
+          <div className="flex items-center gap-2 text-[11px] text-[#94A3B8]">
+            <CloudUpload className="h-3.5 w-3.5 text-[#00F0FF]" />
+            Backup
+          </div>
+          <p className="mt-1.5 font-mono text-xl font-bold tabular-nums text-[#F8FAFC]">
+            {scopedStats.syncedCount}
+            <span className="text-sm font-normal text-[#64748B]">
+              {' '}
+              / {scopedStats.syncedCount + scopedStats.pendingCount}
+            </span>
+          </p>
+          {scopedStats.pendingCount > 0 && (
+            <p className="text-[11px] text-[#FCD34D]">
+              {scopedStats.pendingCount} queued in background
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* Interactive Speed Timeline Leaderboard */}
+      {scopedStats.speedBars.length > 0 && (
+        <div className="rounded-xl border border-white/10 bg-[#0A101A]/95 p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-display text-xs font-semibold uppercase tracking-[0.14em] text-[#CBD5E1]">
+              Submission Speed Timeline
+            </h3>
+            <span className="text-[11px] text-[#64748B]">
+              Click any team to inspect full response
+            </span>
+          </div>
+          <div className="space-y-2">
+            {scopedStats.speedBars.map((bar, idx) => (
+              <button
+                key={bar.id}
+                type="button"
+                onClick={() => onInspectSession(bar.sessionId)}
+                className="group flex w-full cursor-pointer items-center gap-3 rounded-lg px-2 py-1 text-left transition-colors hover:bg-white/[0.04]"
+              >
+                <span className="w-6 shrink-0 font-mono text-[11px] text-[#64748B]">
+                  #{idx + 1}
+                </span>
+                <span className="w-32 shrink-0 truncate text-xs font-medium text-[#F8FAFC] group-hover:text-[#00F0FF] sm:w-40">
+                  {bar.name}
+                </span>
+                <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-[#050508]">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      bar.escaped ? 'bg-[#00F0FF]' : 'bg-[#E71D36]'
+                    }`}
+                    style={{ width: `${bar.ratioPct}%` }}
+                  />
+                </div>
+                <span className="w-16 shrink-0 text-right font-mono text-[11px] tabular-nums text-[#F8FAFC]">
+                  {formatClock(bar.timeSec)}
+                </span>
+                <span className="hidden w-16 shrink-0 text-right font-mono text-[11px] tabular-nums text-[#94A3B8] sm:inline">
+                  {bar.secPerQ > 0 ? `${bar.secPerQ}s/Q` : '—'}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Summary & Export Header */}
       <div className="flex flex-col justify-between gap-4 rounded-xl border border-white/10 bg-[#0A101A]/95 p-4 lg:flex-row lg:items-center">
-        <div className="flex flex-wrap items-center gap-4 text-xs text-[#94A3B8]">
+        <div className="flex flex-wrap items-center gap-3 text-xs text-[#94A3B8]">
           <span>
             Showing{' '}
             <strong className="font-mono text-[#F8FAFC]">{filteredSubmissions.length}</strong>{' '}
             submitted response{filteredSubmissions.length === 1 ? '' : 's'}
           </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            Joined:{' '}
-            <strong className="font-mono text-[#F8FAFC]">{totalScopedSessions}</strong>
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            Drive pending:{' '}
-            <strong className="font-mono text-[#F59E0B]">{unsyncedCount}</strong>
-          </span>
+          {driveLinks.folderUrl && (
+            <a
+              href={driveLinks.folderUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#34D399]/35 bg-[#34D399]/10 px-2.5 py-1 text-[11px] font-medium text-[#34D399] hover:bg-[#34D399]/20"
+            >
+              <FolderOpen className="h-3 w-3" />
+              Open Drive Folder
+            </a>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -572,13 +803,13 @@ export function ResponsesViewer({
       {/* Filters & View Switcher */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[210px] flex-1 sm:flex-none">
+          <div className="relative min-w-[200px] flex-1 sm:flex-none">
             <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#64748B]" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name, code, text, file..."
+              placeholder="Search name, code, text, link..."
               className="w-full rounded-lg border border-white/15 bg-[#0A101A] py-2 pl-8 pr-3 text-xs text-[#F8FAFC] placeholder-[#64748B] focus:border-[#00F0FF] focus:outline-none"
             />
           </div>
@@ -606,6 +837,19 @@ export function ResponsesViewer({
             <option value="trapped">Trapped (Timeout)</option>
             <option value="pending_drive">Drive Pending</option>
             <option value="synced_drive">Drive Synced</option>
+          </select>
+
+          <select
+            value={sortMode}
+            onChange={(e) => setSortMode(e.target.value as SortMode)}
+            aria-label="Sort responses"
+            className="rounded-lg border border-white/15 bg-[#0A101A] px-3 py-2 text-xs text-[#F8FAFC] focus:border-[#00F0FF] focus:outline-none"
+          >
+            <option value="latest">Sort: Latest</option>
+            <option value="fastest">Sort: Fastest Speed</option>
+            <option value="slowest">Sort: Slowest Time</option>
+            <option value="most_answered">Sort: Most Answered</option>
+            <option value="name">Sort: Name A–Z</option>
           </select>
         </div>
 
@@ -692,6 +936,11 @@ export function ResponsesViewer({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    {speedRankBySubId.get(sub.id) && (
+                      <span className="rounded border border-white/10 bg-[#050508] px-2 py-0.5 font-mono text-[#CBD5E1]">
+                        #{speedRankBySubId.get(sub.id)} Speed
+                      </span>
+                    )}
                     <span
                       className={`rounded border px-2 py-0.5 font-mono uppercase tracking-wider ${
                         isEscaped
@@ -701,20 +950,30 @@ export function ResponsesViewer({
                     >
                       {isEscaped ? 'Escaped' : 'Trapped'}
                     </span>
-                    <span className="rounded border border-white/10 bg-[#050508] px-2 py-0.5 font-mono text-[#F8FAFC]">
+                    <span className="rounded border border-white/10 bg-[#050508] px-2 py-0.5 font-mono tabular-nums text-[#F8FAFC]">
                       {formatClock(sub.time_taken_seconds)}
+                      {countAnswered(sub) > 0
+                        ? ` · ${Math.round(((sub.time_taken_seconds || 0) / countAnswered(sub)) * 10) / 10}s/Q`
+                        : ''}
                     </span>
                     <span
+                      title={sub.drive_error || (sub.drive_synced ? 'Backed up to Google Drive' : 'Queued for Google Drive backup')}
                       className={`rounded border px-2 py-0.5 font-mono ${
                         sub.drive_synced
                           ? 'border-[#34D399]/30 bg-[#34D399]/10 text-[#34D399]'
                           : 'border-[#F59E0B]/30 bg-[#F59E0B]/10 text-[#FCD34D]'
                       }`}
                     >
-                      {sub.drive_synced ? 'Drive Synced' : 'Drive Pending'}
+                      {sub.drive_synced ? 'Stored in Drive' : 'Drive Queued'}
                     </span>
                   </div>
                 </div>
+
+                {sub.drive_error && !sub.drive_synced && (
+                  <div className="border-b border-white/5 bg-[#F59E0B]/10 px-5 py-2 text-[11px] text-[#FCD34D]">
+                    Submission &amp; time saved safely · Drive retry note: {sub.drive_error}
+                  </div>
+                )}
 
                 <div className="grid gap-3 p-5">
                   {answerKeys.length === 0 ? (
@@ -727,6 +986,7 @@ export function ResponsesViewer({
                         questionId={qId}
                         answerValue={sub.answers?.[qId] ?? ''}
                         filePayload={sub.file_payloads?.[qId]}
+                        externalLink={sub.external_links?.[qId]}
                         driveUrls={
                           qById.get(qId)?.question_type === 'file_upload' ||
                           Boolean(sub.file_payloads?.[qId])
@@ -801,6 +1061,7 @@ export function ResponsesViewer({
                             questionId={focusedQuestion.id}
                             answerValue={sub.answers?.[focusedQuestion.id] ?? ''}
                             filePayload={sub.file_payloads?.[focusedQuestion.id]}
+                            externalLink={sub.external_links?.[focusedQuestion.id]}
                             driveUrls={
                               focusedQuestion.question_type === 'file_upload' ||
                               Boolean(sub.file_payloads?.[focusedQuestion.id])

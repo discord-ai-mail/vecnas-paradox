@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { Crown } from 'lucide-react';
 import type { ParticipantSession } from '../types/event';
 import { CharacterAvatar, deriveAvatarMood } from './CharacterAvatar';
+import { DemodogSprite, type DemodogState } from './DemodogSprite';
 import { VecnaAvatar, type VecnaMood } from './VecnaAvatar';
 import type { GateVisualState } from './UpsideDownEntities';
+import { computeRulerVerdict } from '../lib/rulerLogic';
 
 interface ExitRiftTrackerProps {
   sessions: ParticipantSession[];
@@ -12,6 +15,8 @@ interface ExitRiftTrackerProps {
   gateState?: GateVisualState;
   compact?: boolean;
   highlightSessionId?: string;
+  /** Increment to trigger a dramatic live "Release Pack Surge" animation on stage */
+  packSurgeNonce?: number;
 }
 
 /**
@@ -33,6 +38,7 @@ export function ExitRiftTracker({
   gateState,
   compact = false,
   highlightSessionId,
+  packSurgeNonce = 0,
 }: ExitRiftTrackerProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const prevAnsweredRef = useRef<Record<string, number>>({});
@@ -42,7 +48,23 @@ export function ExitRiftTracker({
   const [throwFlash, setThrowFlash] = useState(false);
   const [gatePulse, setGatePulse] = useState(false);
   const [escapeBursts, setEscapeBursts] = useState<Record<string, number>>({});
+  const [dogPounceId, setDogPounceId] = useState<string | null>(null);
   const [manualGatePreview, setManualGatePreview] = useState(false);
+  const [packSurgeActive, setPackSurgeActive] = useState(false);
+
+  // Trigger dramatic pack surge when parent fires packSurgeNonce
+  useEffect(() => {
+    if (!packSurgeNonce) return;
+    setPackSurgeActive(true);
+    setVecnaLunge(true);
+    setStormFlash(true);
+    const t = window.setTimeout(() => {
+      setPackSurgeActive(false);
+      setVecnaLunge(false);
+      setStormFlash(false);
+    }, 1400);
+    return () => window.clearTimeout(t);
+  }, [packSurgeNonce]);
 
   const effectiveGate: GateVisualState = gateState ?? (isLive ? 'open' : 'sealed');
   const gateLeftPct = compact ? 75 : 79; // Divider separating Upside Down (left) from Real World (right)
@@ -115,7 +137,11 @@ export function ExitRiftTracker({
   }, [sessions, effectiveGate]);
 
   const safeTotal = Math.max(1, totalQuestions);
-  const runnerData = sessions.map((s) => {
+  const vecnaLeftPct = Math.max(compact ? 7.5 : 6, Math.min(maxUpsideDownPct - 6, shadowProgress));
+  const shadowWidthPct = Math.min(gateLeftPct, shadowProgress + 4);
+  const ruler = computeRulerVerdict(sessions, effectiveGate);
+
+  const runnerData = sessions.map((s, idx) => {
     const hasEscaped = s.escape_status === 'escaped_real_world';
     const isTrappedFinal = s.escape_status === 'trapped_upside_down';
     const isHungOnFlayer =
@@ -129,32 +155,93 @@ export function ExitRiftTracker({
           ? 0.16
           : 0.05;
 
-    // Escaped characters cross RIGHT THROUGH the Exit Gate into the Real World side!
-    const upsideDownX = 9 + ratio * (maxUpsideDownPct - 9);
+    // Ground position pushed toward the Exit Gate by answered questions
+    const baseGroundX = 24 + ratio * (maxUpsideDownPct - 24);
     const realWorldX = gateLeftPct + (compact ? 12.5 : 10.5);
-    const rawLeftPct = hasEscaped ? realWorldX : upsideDownX;
 
-    const vecnaReached =
-      !hasEscaped &&
-      !isHungOnFlayer &&
-      isLive &&
-      shadowProgress + 5 >= upsideDownX;
+    // Deterministic hunt pressure so every participant's dedicated Demodog progresses naturally
+    const staggerOffset = ((idx % 4) - 1.5) * 0.05;
+    const rawPressure =
+      tension * 1.12 -
+      ratio * 0.36 +
+      (s.idle_hesitation ? 0.16 : 0) +
+      staggerOffset +
+      (packSurgeActive ? 0.24 : 0);
+    const pressure = Math.max(0, Math.min(1.2, rawPressure));
+
+    let dogState: DemodogState = 'released';
+    let dogLeftPct = Math.min(maxUpsideDownPct - 4, vecnaLeftPct + 5 + (idx % 3) * 2.5);
+    let charLeftPct = hasEscaped ? realWorldX : baseGroundX;
+    let isHauling = false;
+    let isHeldByVecna = false;
+
+    if (hasEscaped) {
+      // Submitted: escaped everything; Demodog recoils stunned by cyan rift blast
+      dogState = 'retreating';
+      dogLeftPct = Math.max(10, gateLeftPct - 11 - (idx % 3) * 3);
+      charLeftPct = realWorldX;
+    } else if (isHungOnFlayer) {
+      // Timer closed / trapped: Vecna delivered victim up to the Mind Flayer; dog guards below
+      dogState = 'guarding';
+      dogLeftPct = Math.max(
+        10,
+        Math.min(gateLeftPct - 9, flayerLeftPct + ((idx % 5) - 2) * (compact ? 6 : 8))
+      );
+    } else if (!isLive && effectiveGate === 'sealed') {
+      // Waiting for launch: pack crouches beside Vecna ready to release
+      dogState = 'released';
+      dogLeftPct = Math.max(7, vecnaLeftPct + 5 + (idx % 3) * 2.5);
+    } else if (pressure >= 0.78 || shadowProgress + 4 >= baseGroundX) {
+      // Handed over to Vecna — held in crimson vines until submit or close!
+      dogState = 'guarding';
+      isHeldByVecna = true;
+      dogLeftPct = Math.min(maxUpsideDownPct - 5, vecnaLeftPct + 6 + (idx % 2) * 3);
+      charLeftPct = Math.min(maxUpsideDownPct - 2, vecnaLeftPct + (compact ? 13 : 11 + (idx % 2) * 3));
+    } else if (pressure >= 0.56) {
+      // Demodog hauling captured character back toward Vecna
+      dogState = 'hauling';
+      isHauling = true;
+      const haulT = (pressure - 0.56) / 0.22; // 0 -> 1 back toward Vecna
+      const targetX = vecnaLeftPct + (compact ? 11 : 10);
+      charLeftPct = Math.max(targetX, baseGroundX - (baseGroundX - targetX) * haulT);
+      dogLeftPct = Math.max(vecnaLeftPct + 5, charLeftPct - (compact ? 5.5 : 4.8));
+    } else if (pressure >= 0.36) {
+      // Demodog catches/pounces onto the character on the ground
+      dogState = 'capturing';
+      dogLeftPct = Math.max(vecnaLeftPct + 4, baseGroundX - (compact ? 5 : 4.4));
+    } else {
+      // Demodog bounding across ground from Vecna toward target participant
+      dogState = 'chasing';
+      const chaseT = Math.min(1, pressure / 0.36);
+      dogLeftPct = Math.min(
+        baseGroundX - 5,
+        vecnaLeftPct + 5 + Math.max(0, baseGroundX - vecnaLeftPct - 10) * chaseT
+      );
+    }
+
+    if (dogPounceId === s.id && !hasEscaped && !isHungOnFlayer) {
+      dogState = 'capturing';
+    }
 
     return {
       session: s,
       ratio,
-      rawLeftPct,
+      rawLeftPct: charLeftPct,
+      dogLeftPct,
+      dogState,
+      isHauling,
       hasEscaped,
       isHungOnFlayer,
-      isGrabbed: vecnaReached,
+      isGrabbed: isHeldByVecna,
       escapingNow: Boolean(escapeBursts[s.id]),
     };
   });
 
   const hungRunners = runnerData.filter((r) => r.isHungOnFlayer);
   const grabbedRunners = runnerData.filter((r) => r.isGrabbed);
+  const haulingRunners = runnerData.filter((r) => r.isHauling);
   const escapedCount = runnerData.filter((r) => r.hasEscaped).length;
-  const vecnaIsGrabbing = grabbedRunners.length > 0 || vecnaLunge;
+  const vecnaIsGrabbing = grabbedRunners.length > 0 || haulingRunners.length > 0 || vecnaLunge;
   const hasFlayerVictims = hungRunners.length > 0;
   const maxRunnerRatio = runnerData.reduce((m, r) => (r.hasEscaped ? m : Math.max(m, r.ratio)), 0);
 
@@ -249,14 +336,24 @@ export function ExitRiftTracker({
           ? 'text-[#E71D36]'
           : 'text-[#94A3B8]';
 
-  const vecnaLeftPct = Math.max(compact ? 7.5 : 6, Math.min(maxUpsideDownPct - 6, shadowProgress));
-  const shadowWidthPct = Math.min(gateLeftPct, shadowProgress + 4);
+  const triggerDogPounce = (sessionId: string) => {
+    setDogPounceId(sessionId);
+    setStormFlash(true);
+    window.setTimeout(() => {
+      setDogPounceId((cur) => (cur === sessionId ? null : cur));
+      setStormFlash(false);
+    }, 680);
+  };
 
   const upsideDownHeaderText = hasFlayerVictims
     ? `Mind Flayer holds ${hungRunners.length} — not submitted`
     : grabbedRunners.length > 0
-      ? `Vecna grabbed ${grabbedRunners.length} — answer to escape!`
-      : "Upside Down · Vecna's Shadow";
+      ? `Vecna holding ${grabbedRunners.length} — submit to break free!`
+      : haulingRunners.length > 0
+        ? `Demodogs hauling ${haulingRunners.length} to Vecna!`
+        : sessions.length > 0
+          ? `${sessions.length} Demodog${sessions.length === 1 ? '' : 's'} hunting`
+          : "Upside Down · Vecna's Shadow";
 
   let flayerIdx = 0;
 
@@ -266,18 +363,34 @@ export function ExitRiftTracker({
         vecnaIsGrabbing || hasFlayerVictims ? 'border-[#E71D36]/60' : 'border-white/10'
       } bg-[#0A101A]/90 transition-colors duration-300 ${compact ? 'px-4 py-3' : 'px-6 py-5'}`}
     >
-      {/* Header row clearly labeling BOTH worlds separated by the Gate */}
+      {/* Header row clearly labeling BOTH worlds + Live Dynamic Ruler */}
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#94A3B8]">
         <span className="font-medium text-[#E71D36]">{upsideDownHeaderText}</span>
-        <span className="font-mono tabular-nums text-[#F8FAFC]">
-          {isGateOpen || isGatePaused
-            ? `Shadow advance ${Math.round((shadowProgress / Math.max(1, maxUpsideDownPct - 4)) * 100)}%`
-            : isGateClosed
-              ? hasFlayerVictims
-                ? `${hungRunners.length} trapped in trance`
-                : 'Rift closed'
-              : gateHeaderLabel}
-        </span>
+        {sessions.length > 0 && !compact ? (
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
+              ruler.isFinal ? 'anim-ruler-crown' : ''
+            }`}
+            style={{
+              color: ruler.accent,
+              borderColor: `${ruler.accent}55`,
+              backgroundColor: `${ruler.accent}14`,
+            }}
+          >
+            <Crown className="h-3 w-3" />
+            {ruler.label}
+          </span>
+        ) : (
+          <span className="font-mono tabular-nums text-[#F8FAFC]">
+            {isGateOpen || isGatePaused
+              ? `Shadow advance ${Math.round((shadowProgress / Math.max(1, maxUpsideDownPct - 4)) * 100)}%`
+              : isGateClosed
+                ? hasFlayerVictims
+                  ? `${hungRunners.length} trapped in trance`
+                  : 'Rift closed'
+                : gateHeaderLabel}
+          </span>
+        )}
         <span className={`font-medium ${gateHeaderColor}`}>Real World · {gateHeaderLabel}</span>
       </div>
 
@@ -632,8 +745,58 @@ export function ExitRiftTracker({
           </span>
         </button>
 
+        {/* Dynamic N-to-N Demodog Pack (1 Demodog per participant chasing, capturing, hauling to Vecna, guarding or retreating!) */}
+        {runnerData.map(
+          ({ session: s, dogLeftPct, dogState, isHauling, hasEscaped, isHungOnFlayer }, idx) => {
+            const dogTopPct = isHungOnFlayer
+              ? compact
+                ? 76
+                : 78 + (idx % 2) * 8
+              : hasEscaped
+                ? compact
+                  ? 72
+                  : 72 + (idx % 3) * 8
+                : compact
+                  ? 62
+                  : 50 + (idx % 3) * 14;
+            const dogSize = compact ? 22 : sessions.length > 12 ? 26 : 34;
+
+            return (
+              <div
+                key={`dog-${s.id}`}
+                className="absolute transition-[left,top] duration-1000 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                style={{
+                  left: `${dogLeftPct}%`,
+                  top: `${dogTopPct}%`,
+                  transform: 'translate(-50%, -50%)',
+                  zIndex: dogState === 'capturing' || isHauling ? 24 : 20 + (idx % 3),
+                }}
+              >
+                <DemodogSprite
+                  state={dogState}
+                  size={dogSize}
+                  facing={isHauling || dogState === 'retreating' ? 'left' : 'right'}
+                  label={
+                    compact
+                      ? undefined
+                      : dogState === 'capturing'
+                        ? 'Caught!'
+                        : isHauling
+                          ? 'Hauling'
+                          : dogState === 'retreating'
+                            ? 'Repelled'
+                            : undefined
+                  }
+                  onClick={() => triggerDogPounce(s.id)}
+                />
+              </div>
+            );
+          }
+        )}
+
         {/* Participant Characters:
             - Escaped -> Real World side (Right)
+            - Hauling -> Pulled back toward Vecna by their Demodog
             - Grabbed by Vecna -> Hanging Vine Wall next to Vecna (Left)
             - Not Submitted / Trapped -> THROWN & HUNG UP ON MIND FLAYER with blank white idle eyes! */}
         {runnerData.length === 0 ? (
@@ -645,10 +808,13 @@ export function ExitRiftTracker({
           </div>
         ) : (
           runnerData.map(
-            ({ session: s, rawLeftPct, hasEscaped, isHungOnFlayer, isGrabbed, escapingNow }, idx) => {
+            (
+              { session: s, rawLeftPct, hasEscaped, isHungOnFlayer, isGrabbed, isHauling, escapingNow },
+              idx
+            ) => {
               const mood = isHungOnFlayer
                 ? 'trapped_void'
-                : isGrabbed
+                : isGrabbed || isHauling
                   ? 'cursed_critical'
                   : deriveAvatarMood({
                       escapeStatus: s.escape_status,
@@ -694,7 +860,7 @@ export function ExitRiftTracker({
                   className={`absolute transition-[left,top] duration-1000 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                     isHungOnFlayer
                       ? 'anim-flayer-hang'
-                      : isGrabbed
+                      : isGrabbed || isHauling
                         ? 'anim-hanging-sway'
                         : ''
                   }`}
@@ -706,6 +872,14 @@ export function ExitRiftTracker({
                     animationDelay: isHungOnFlayer ? `${(idx % 4) * 0.45}s` : undefined,
                   }}
                 >
+                  {/* Crimson leash line visually linking Demodog -> captured character during haul */}
+                  {isHauling && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute right-[85%] top-1/2 h-[2px] w-7 -translate-y-1/2 rounded-full bg-gradient-to-r from-[#E71D36] via-[#FB7185] to-[#FDE68A] shadow-[0_0_8px_#E71D36]"
+                    />
+                  )}
+
                   {/* Sculpted organic dark-crimson tendrils suspending & wrapping trapped white-eyed victims */}
                   {isHungOnFlayer && (
                     <div
@@ -741,7 +915,7 @@ export function ExitRiftTracker({
                     </div>
                   )}
 
-                  {/* Dynamic sculpted organic vines grabbing character when caught by Vecna */}
+                  {/* Dynamic sculpted organic vines grabbing character when held by Vecna */}
                   {isGrabbed && (
                     <div
                       aria-hidden="true"
@@ -817,7 +991,12 @@ export function ExitRiftTracker({
                   )}
                   {isGrabbed && !compact && (
                     <span className="mt-0.5 block whitespace-nowrap text-center font-mono text-[9px] font-semibold uppercase tracking-wider text-[#FCD34D]">
-                      Trapped!
+                      Held by Vecna
+                    </span>
+                  )}
+                  {isHauling && !compact && (
+                    <span className="mt-0.5 block whitespace-nowrap text-center font-mono text-[9px] font-semibold uppercase tracking-wider text-[#FCA5A5]">
+                      Dragged
                     </span>
                   )}
                 </div>

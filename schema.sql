@@ -91,6 +91,14 @@ create table if not exists public.event_incidents (
 );
 
 -- =============================================================================
+-- Safe Column Migrations (safe to re-run on older databases)
+-- =============================================================================
+alter table public.event_rounds add column if not exists remaining_on_pause integer;
+alter table public.participant_sessions add column if not exists answered_count integer not null default 0;
+alter table public.participant_sessions add column if not exists idle_hesitation boolean not null default false;
+alter table public.submissions add column if not exists submitted_at timestamptz not null default now();
+
+-- =============================================================================
 -- Seed Blank Initial Rounds (Zero pre-loaded questions)
 -- =============================================================================
 insert into public.event_rounds (round_number, title, purpose_type, status, duration_seconds)
@@ -113,25 +121,39 @@ alter table public.submissions enable row level security;
 alter table public.event_incidents enable row level security;
 
 -- Read policies (public event screens, lobby, arena, projector)
+drop policy if exists "Public read event rounds" on public.event_rounds;
 create policy "Public read event rounds" on public.event_rounds for select using (true);
+drop policy if exists "Public read questions when live or configured" on public.round_questions;
 create policy "Public read questions when live or configured" on public.round_questions for select using (true);
+drop policy if exists "Public read participant sessions" on public.participant_sessions;
 create policy "Public read participant sessions" on public.participant_sessions for select using (true);
+drop policy if exists "Public read incidents" on public.event_incidents;
 create policy "Public read incidents" on public.event_incidents for select using (true);
+drop policy if exists "Lookup roster entries" on public.roster_cache;
 create policy "Lookup roster entries" on public.roster_cache for select using (true);
 
 -- Participant session lifecycle policies
+drop policy if exists "Insert participant session" on public.participant_sessions;
 create policy "Insert participant session" on public.participant_sessions for insert with check (true);
+drop policy if exists "Update participant session" on public.participant_sessions;
 create policy "Update participant session" on public.participant_sessions for update using (true) with check (true);
 
 -- Submissions policies
+drop policy if exists "Insert submission" on public.submissions;
 create policy "Insert submission" on public.submissions for insert with check (true);
+drop policy if exists "Read submissions" on public.submissions;
 create policy "Read submissions" on public.submissions for select using (true);
+drop policy if exists "Update drive_synced flag" on public.submissions;
 create policy "Update drive_synced flag" on public.submissions for update using (true) with check (true);
 
 -- Admin console mutation policies (replace with JWT/Edge check if sharing keys publicly)
+drop policy if exists "Manage roster cache" on public.roster_cache;
 create policy "Manage roster cache" on public.roster_cache for all using (true) with check (true);
+drop policy if exists "Manage event rounds" on public.event_rounds;
 create policy "Manage event rounds" on public.event_rounds for all using (true) with check (true);
+drop policy if exists "Manage round questions" on public.round_questions;
 create policy "Manage round questions" on public.round_questions for all using (true) with check (true);
+drop policy if exists "Insert event incidents" on public.event_incidents;
 create policy "Insert event incidents" on public.event_incidents for insert with check (true);
 
 -- =============================================================================
@@ -158,6 +180,27 @@ begin
     where pubname = 'supabase_realtime' and tablename = 'event_incidents'
   ) then
     alter publication supabase_realtime add table public.event_incidents;
+  end if;
+
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and tablename = 'round_questions'
+  ) then
+    alter publication supabase_realtime add table public.round_questions;
+  end if;
+
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and tablename = 'submissions'
+  ) then
+    alter publication supabase_realtime add table public.submissions;
+  end if;
+
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and tablename = 'roster_cache'
+  ) then
+    alter publication supabase_realtime add table public.roster_cache;
   end if;
 end
 $$;

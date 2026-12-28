@@ -1146,7 +1146,7 @@ export function FrostDioramaOverlay({
           onClick={triggerSeasonalCelebration}
           className="pointer-events-auto inline-flex cursor-pointer items-center gap-1.5 rounded-full border bg-[#050c17]/85 px-3.5 py-1.5 font-mono text-[10px] font-semibold shadow-lg backdrop-blur-md transition-transform hover:scale-105"
           style={{ color: season.accent, borderColor: `${season.accent}66` }}
-        > */}
+        > 
           {season.id === 'new_year' ? (
             <PartyPopper className="h-3.5 w-3.5" />
           ) : season.id === 'pongal' ? (
@@ -1161,7 +1161,7 @@ export function FrostDioramaOverlay({
               : season.id === 'christmas'
                 ? 'Snow Flurry'
                 : 'Spark'}
-        </button>
+        </button> */}
 
         <div
           data-interactive-actor="true"

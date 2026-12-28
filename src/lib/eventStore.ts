@@ -78,8 +78,8 @@ export function parseTeamMembers(raw: unknown): string[] {
 }
 
 export function normalizeRosterEntry(raw: Partial<RosterEntry>): RosterEntry {
-  const sourceType =
-    String(raw.source_type ?? 'ONLINE').toUpperCase() === 'ONSPOT' ? 'ONSPOT' : 'ONLINE';
+  const upperSource = String(raw.source_type ?? 'ONLINE').trim().toUpperCase();
+  const sourceType = upperSource === 'ONSPOT' || upperSource === 'GFORM' ? 'ONSPOT' : 'ONLINE';
   return {
     id: String(raw.id ?? ''),
     reg_ref: String(raw.reg_ref ?? '').trim(),

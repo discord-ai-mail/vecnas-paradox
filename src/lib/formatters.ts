@@ -147,3 +147,20 @@ export function formatScheduledTime(iso: string | null, nowMs = Date.now()): str
   return `${dateStr}, ${timeStr}`;
 }
 
+/**
+ * Returns a human-readable Pass ID (e.g. "HK-2K27-144"), or null if the ref is
+ * a raw UUID or internal system reference (like "sheet-3", "onspot-...").
+ */
+export function getVisiblePassId(regRef?: string | null): string | null {
+  const value = String(regRef ?? '').trim();
+  if (!value) return null;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
+    return null;
+  }
+  if (/^(sheet|onspot|online)-/i.test(value)) {
+    return null;
+  }
+  return value;
+}
+
+

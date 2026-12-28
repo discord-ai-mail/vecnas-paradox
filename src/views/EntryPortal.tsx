@@ -35,7 +35,7 @@ import {
   parseTeamMembers,
   pickPreferredRound,
 } from '../lib/eventStore';
-import { formatClock, formatScheduledTime } from '../lib/formatters';
+import { formatClock, formatScheduledTime, getVisiblePassId } from '../lib/formatters';
 
 interface EntryPortalProps {
   roster: RosterEntry[];
@@ -180,7 +180,8 @@ export function EntryPortal({
     setMatchedRoster(entry);
     setMatchCandidates([]);
     setErrorMsg(null);
-    setStatusMsg(`Verified: ${entry.display_name} (${entry.reg_ref})`);
+    const visiblePass = getVisiblePassId(entry.reg_ref);
+    setStatusMsg(visiblePass ? `Verified: ${entry.display_name} (${visiblePass})` : `Verified: ${entry.display_name}`);
 
     if (openPopupIfRelevant) {
       const existingInActive = findExistingSession(entry.id, activeRoundId);
@@ -269,8 +270,8 @@ export function EntryPortal({
     const college = onspotCollege.trim();
     const dept = onspotDepartment.trim();
 
-    if (!name || !mail || !college || !dept) {
-      setErrorMsg('Please enter your Name, Email, College Name, and Department.');
+    if (!name || !college || !dept) {
+      setErrorMsg('Please enter your Name, College Name, and Department (email is optional for On-Spot / GForm).');
       return;
     }
 
@@ -697,9 +698,11 @@ export function EntryPortal({
                                 <span className="text-sm font-medium text-[#F8FAFC]">
                                   {entry.display_name}
                                 </span>
-                                <span className="font-mono text-[11px] text-[#00F0FF]">
-                                  {entry.reg_ref}
-                                </span>
+                                {getVisiblePassId(entry.reg_ref) && (
+                                  <span className="font-mono text-[11px] text-[#00F0FF]">
+                                    {getVisiblePassId(entry.reg_ref)}
+                                  </span>
+                                )}
                                 {existing && (
                                   <span className="text-[10px] font-medium uppercase tracking-wider text-[#F59E0B]">
                                     Already Logged In
@@ -707,7 +710,14 @@ export function EntryPortal({
                                 )}
                               </div>
                               <p className="mt-0.5 truncate text-xs text-[#94A3B8]">
-                                {[entry.email, entry.college, entry.department]
+                                {[
+                                  entry.email,
+                                  entry.college,
+                                  entry.department,
+                                  entry.team_members && entry.team_members.length > 0
+                                    ? `Team: ${entry.team_members.join(', ')}`
+                                    : null,
+                                ]
                                   .filter(Boolean)
                                   .join(' · ') || 'Confirmed Registration'}
                               </p>
@@ -749,7 +759,7 @@ export function EntryPortal({
                     </div>
                     <div className="space-y-1.5">
                       <label htmlFor="onspot-email" className="block text-xs font-medium text-[#CBD5E1]">
-                        Email Address *
+                        Email Address (optional)
                       </label>
                       <input
                         id="onspot-email"
@@ -861,9 +871,11 @@ export function EntryPortal({
                         <span className="text-sm font-medium text-[#F8FAFC]">
                           {matchedRoster.display_name}
                         </span>
-                        <span className="font-mono text-xs text-[#00F0FF]">
-                          {matchedRoster.reg_ref}
-                        </span>
+                        {getVisiblePassId(matchedRoster.reg_ref) && (
+                          <span className="font-mono text-xs text-[#00F0FF]">
+                            {getVisiblePassId(matchedRoster.reg_ref)}
+                          </span>
+                        )}
                       </div>
                       <p className="mt-0.5 pl-6 text-xs text-[#94A3B8]">
                         {[matchedRoster.email, matchedRoster.college, matchedRoster.department]
@@ -1252,9 +1264,11 @@ export function EntryPortal({
                   <p className="truncate font-display text-base font-semibold text-[#F8FAFC]">
                     {modalRoster?.display_name || modalPrimarySession?.participant_name}
                   </p>
-                  <p className="font-mono text-xs text-[#00F0FF]">
-                    {modalRoster?.reg_ref || 'Verified Entry'}
-                  </p>
+                  {getVisiblePassId(modalRoster?.reg_ref) && (
+                    <p className="font-mono text-xs text-[#00F0FF]">
+                      {getVisiblePassId(modalRoster?.reg_ref)}
+                    </p>
+                  )}
                 </div>
               </div>
 

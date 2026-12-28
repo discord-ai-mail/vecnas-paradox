@@ -129,6 +129,8 @@ export async function verifyEventHeadAccess(user: User | null): Promise<HeadAuth
 }
 
 export interface RosterSyncStats {
+  unifiedEntries: number;
+  gformMapped: number;
   onlineEntries: number;
   registrationsMatched: number;
   participantsMatched: number;
@@ -291,6 +293,8 @@ export async function fetchRegistryRoster(): Promise<RosterFetchResult> {
   const warnings: string[] = [];
   const resultsByRef = new Map<string, RosterEntry>();
   const stats: RosterSyncStats = {
+    unifiedEntries: 0,
+    gformMapped: 0,
     onlineEntries: 0,
     registrationsMatched: 0,
     participantsMatched: 0,
@@ -308,7 +312,223 @@ export async function fetchRegistryRoster(): Promise<RosterFetchResult> {
     }
   };
 
-  // 0. Optionally resolve matching event IDs/UUIDs from `events` table if it exists
+  const normalizeSourceType = (raw: unknown, sourceRef?: unknown): 'ONLINE' | 'ONSPOT' => {
+    const upper = String(raw ?? '').trim().toUpperCase();
+    if (upper === 'GFORM' || String(sourceRef ?? '').toLowerCase().startsWith('sheet-')) {
+      return 'ONSPOT';
+    }
+    return upper === 'ONSPOT' ? 'ONSPOT' : 'ONLINE';
+  };
+
+  // 0a. Primary source: Project A unified view `public.all_registrations_unified`
+  const unifiedRes = await fetchAllRowsPaged(client, 'all_registrations_unified', {
+    column: 'event_id',
+    value: EVENT_ID,
+  });
+
+  if (!unifiedRes.error && unifiedRes.rows.length > 0) {
+    stats.unifiedEntries = unifiedRes.rows.length;
+
+    for (const row of unifiedRes.rows) {
+      const regRef = String(row.reg_ref ?? row.id ?? '').trim();
+      if (!regRef) continue;
+
+      const rawSource = String(row.source_type ?? '').trim().toUpperCase();
+      const mappedSource = normalizeSourceType(row.source_type, row.source_ref);
+      if (rawSource === 'GFORM' || String(row.source_ref ?? '').toLowerCase().startsWith('sheet-')) {
+        stats.gformMapped += 1;
+      }
+      if (mappedSource === 'ONLINE') {
+        stats.onlineEntries += 1;
+      } else {
+        stats.onspotEntries += 1;
+      }
+
+      const teamMembers = parseMembersValue(row.team_members);
+      const displayName = String(
+        row.display_name ?? row.leader_name ?? row.full_name ?? teamMembers[0] ?? regRef
+      ).trim();
+
+      upsertLocalResult({
+        id: `${mappedSource.toLowerCase()}-${regRef}`,
+        reg_ref: regRef,
+        source_type: mappedSource,
+        display_name: displayName || regRef,
+        email:
+          typeof row.email === 'string' && row.email.trim() ? row.email.trim() : null,
+        college:
+          typeof row.college === 'string' && row.college.trim()
+            ? row.college.trim()
+            : typeof row.college_name === 'string' && row.college_name.trim()
+              ? row.college_name.trim()
+              : null,
+        department:
+          typeof row.department === 'string' && row.department.trim()
+            ? row.department.trim()
+            : typeof row.department_name === 'string' && row.department_name.trim()
+              ? row.department_name.trim()
+              : null,
+        team_members: teamMembers,
+        synced_at: new Date().toISOString(),
+      });
+    }
+
+    // Softly enrich ONLINE rows missing `email`, `college`, or `department`
+    const onlineNeedsEnrich = Array.from(resultsByRef.values()).some(
+      (r) => r.source_type === 'ONLINE' && (!r.email || !r.college || !r.department)
+    );
+    if (onlineNeedsEnrich) {
+      const eeRes = await fetchAllRowsPaged(client, 'event_entries', {
+        column: 'event_id',
+        value: EVENT_ID,
+      });
+      if (!eeRes.error && eeRes.rows.length > 0) {
+        const regIds = Array.from(
+          new Set(
+            eeRes.rows
+              .map((e) => (e.registration_id ? String(e.registration_id) : ''))
+              .filter(Boolean)
+          )
+        );
+        if (regIds.length > 0) {
+          const [regRes, partRes] = await Promise.all([
+            fetchByIdsBatched(client, 'registrations', 'id', regIds),
+            fetchByIdsBatched(client, 'registration_participants', 'registration_id', regIds),
+          ]);
+          const emailByRegId = new Map<string, string>();
+          const collegeByRegId = new Map<string, string>();
+          const deptByRegId = new Map<string, string>();
+
+          if (!partRes.error) {
+            for (const p of partRes.rows) {
+              const rid = String(p.registration_id ?? '');
+              if (!rid) continue;
+              const mail = typeof p.email === 'string' ? p.email.trim() : '';
+              const col =
+                typeof p.college_name === 'string' && p.college_name.trim()
+                  ? p.college_name.trim()
+                  : typeof p.college === 'string' && p.college.trim()
+                    ? p.college.trim()
+                    : '';
+              const dept =
+                typeof p.department_name === 'string' && p.department_name.trim()
+                  ? p.department_name.trim()
+                  : typeof p.department === 'string' && p.department.trim()
+                    ? p.department.trim()
+                    : '';
+              if (mail && (!emailByRegId.has(rid) || p.is_primary === true)) {
+                emailByRegId.set(rid, mail);
+              }
+              if (col && (!collegeByRegId.has(rid) || p.is_primary === true)) {
+                collegeByRegId.set(rid, col);
+              }
+              if (dept && (!deptByRegId.has(rid) || p.is_primary === true)) {
+                deptByRegId.set(rid, dept);
+              }
+            }
+            stats.participantsMatched = partRes.rows.length;
+          }
+          if (!regRes.error) {
+            stats.registrationsMatched = regRes.rows.length;
+            for (const reg of regRes.rows) {
+              const rid = String(reg.id ?? '');
+              const code = String(reg.registration_code ?? '').trim().toUpperCase();
+              const target =
+                (code && resultsByRef.get(code)) || (rid && resultsByRef.get(rid.toUpperCase()));
+              if (!target) continue;
+
+              const mail = emailByRegId.get(rid);
+              const col =
+                (typeof reg.college_name === 'string' && reg.college_name.trim()) ||
+                (typeof reg.college === 'string' && reg.college.trim()) ||
+                collegeByRegId.get(rid) ||
+                '';
+              const dept =
+                (typeof reg.department_name === 'string' && reg.department_name.trim()) ||
+                (typeof reg.department === 'string' && reg.department.trim()) ||
+                deptByRegId.get(rid) ||
+                '';
+
+              if (!target.email && mail) target.email = mail;
+              if (!target.college && col) target.college = col;
+              if (!target.department && dept) target.department = dept;
+            }
+          }
+        }
+      }
+    }
+
+    // Also check `onspot_registrations` directly in case the unified view returned partial/ONLINE-only rows
+    const extraOnspotRes = await fetchAllRowsPaged(client, 'onspot_registrations', {
+      column: 'event_id',
+      value: EVENT_ID,
+    });
+    if (!extraOnspotRes.error && extraOnspotRes.rows.length > 0) {
+      let mergedExtra = 0;
+      for (const row of extraOnspotRes.rows) {
+        const regRef = String(row.id ?? row.reg_ref ?? row.source_ref ?? '').trim();
+        if (!regRef) continue;
+        const upperKey = regRef.toUpperCase();
+        const isGform = String(row.source_ref ?? '').toLowerCase().startsWith('sheet-');
+        const teamMembers = parseMembersValue(row.team_members ?? row.members ?? row.participants);
+        const existed = resultsByRef.has(upperKey);
+        upsertLocalResult({
+          id: `onspot-${regRef}`,
+          reg_ref: regRef,
+          source_type: 'ONSPOT',
+          display_name: String(
+            row.leader_name ??
+              row.display_name ??
+              row.participant_name ??
+              row.team_name ??
+              row.full_name ??
+              row.name ??
+              teamMembers[0] ??
+              regRef
+          ).trim(),
+          email: row.email ? String(row.email).trim() : null,
+          college:
+            typeof row.college_name === 'string' && row.college_name.trim()
+              ? row.college_name.trim()
+              : typeof row.college === 'string' && row.college.trim()
+                ? row.college.trim()
+                : null,
+          department:
+            typeof row.department_name === 'string' && row.department_name.trim()
+              ? row.department_name.trim()
+              : typeof row.department === 'string' && row.department.trim()
+                ? row.department.trim()
+                : null,
+          team_members: teamMembers,
+          synced_at: new Date().toISOString(),
+        });
+        if (!existed) {
+          mergedExtra += 1;
+          stats.onspotEntries += 1;
+          if (isGform) stats.gformMapped += 1;
+        }
+      }
+      if (mergedExtra > 0) {
+        warnings.push(
+          `Merged ${mergedExtra} additional onspot_registrations row${mergedExtra === 1 ? '' : 's'} not returned by unified view.`
+        );
+      }
+    }
+
+    if (stats.gformMapped > 0) {
+      warnings.push(
+        `Synced ${resultsByRef.size} total rows (${stats.gformMapped} GFORM mapped to ONSPOT).`
+      );
+    }
+
+    return { entries: Array.from(resultsByRef.values()), warnings, stats };
+  }
+
+  if (unifiedRes.error) {
+    warnings.push(`all_registrations_unified unavailable (${unifiedRes.error}); falling back to base tables.`);
+  }
+
+  // 0b. Fallback: resolve matching event IDs/UUIDs from `events` table if it exists
   const matchedEventIds = new Set<string>([EVENT_ID, 'vecnas_paradox']);
   const eventsProbe = await fetchAllRowsPaged(client, 'events', undefined, 200, 1000);
   if (!eventsProbe.error) {
@@ -498,20 +718,28 @@ export async function fetchRegistryRoster(): Promise<RosterFetchResult> {
         : null);
 
     const college =
+      (typeof entry.college_name === 'string' && entry.college_name) ||
       (typeof entry.college === 'string' && entry.college) ||
+      (typeof parentReg?.college_name === 'string' && parentReg.college_name) ||
       (typeof parentReg?.college === 'string' && parentReg.college) ||
       (typeof parentReg?.institution === 'string' && parentReg.institution) ||
-      (joinedMembers[0] && typeof joinedMembers[0].college === 'string'
-        ? joinedMembers[0].college
-        : null);
+      (joinedMembers[0] && typeof joinedMembers[0].college_name === 'string'
+        ? joinedMembers[0].college_name
+        : joinedMembers[0] && typeof joinedMembers[0].college === 'string'
+          ? joinedMembers[0].college
+          : null);
 
     const department =
+      (typeof entry.department_name === 'string' && entry.department_name) ||
       (typeof entry.department === 'string' && entry.department) ||
+      (typeof parentReg?.department_name === 'string' && parentReg.department_name) ||
       (typeof parentReg?.department === 'string' && parentReg.department) ||
       (typeof parentReg?.dept === 'string' && parentReg.dept) ||
-      (joinedMembers[0] && typeof joinedMembers[0].department === 'string'
-        ? joinedMembers[0].department
-        : null);
+      (joinedMembers[0] && typeof joinedMembers[0].department_name === 'string'
+        ? joinedMembers[0].department_name
+        : joinedMembers[0] && typeof joinedMembers[0].department === 'string'
+          ? joinedMembers[0].department
+          : null);
 
     upsertLocalResult({
       id: `online-${entryId || regRef}`,
@@ -570,10 +798,19 @@ export async function fetchRegistryRoster(): Promise<RosterFetchResult> {
   stats.onspotEntries = onspotList.length;
 
   for (const row of onspotList) {
+    // Prefer `row.id` first to match `all_registrations_unified.reg_ref = id::text` (avoiding `sheet-3` duplicates)
     const regRef = String(
-      row.reg_ref ?? row.registration_code ?? row.receipt_no ?? row.reg_code ?? row.id ?? ''
+      row.id ??
+        row.reg_ref ??
+        row.registration_code ??
+        row.receipt_no ??
+        row.reg_code ??
+        row.source_ref ??
+        ''
     ).trim();
     if (!regRef) continue;
+    const isGform = String(row.source_ref ?? '').toLowerCase().startsWith('sheet-');
+    if (isGform) stats.gformMapped += 1;
 
     const teamMembers = parseMembersValue(row.team_members ?? row.members ?? row.participants);
 
@@ -582,7 +819,8 @@ export async function fetchRegistryRoster(): Promise<RosterFetchResult> {
       reg_ref: regRef,
       source_type: 'ONSPOT',
       display_name: String(
-        row.display_name ??
+        row.leader_name ??
+          row.display_name ??
           row.participant_name ??
           row.team_name ??
           row.full_name ??
@@ -590,17 +828,22 @@ export async function fetchRegistryRoster(): Promise<RosterFetchResult> {
           regRef
       ).trim(),
       email: row.email ? String(row.email).trim() : null,
-      college: row.college
-        ? String(row.college).trim()
-        : typeof row.institution === 'string'
-          ? row.institution.trim()
-          : null,
+      college:
+        typeof row.college_name === 'string' && row.college_name.trim()
+          ? row.college_name.trim()
+          : typeof row.college === 'string' && row.college.trim()
+            ? row.college.trim()
+            : typeof row.institution === 'string' && row.institution.trim()
+              ? row.institution.trim()
+              : null,
       department:
-        typeof row.department === 'string'
-          ? row.department.trim()
-          : typeof row.dept === 'string'
-            ? row.dept.trim()
-            : null,
+        typeof row.department_name === 'string' && row.department_name.trim()
+          ? row.department_name.trim()
+          : typeof row.department === 'string' && row.department.trim()
+            ? row.department.trim()
+            : typeof row.dept === 'string' && row.dept.trim()
+              ? row.dept.trim()
+              : null,
       team_members: teamMembers,
       synced_at: new Date().toISOString(),
     });

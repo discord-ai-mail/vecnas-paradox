@@ -104,6 +104,8 @@ export function AdminConsole({
   const [showRosterTable, setShowRosterTable] = useState(false);
   const [lastSyncReport, setLastSyncReport] = useState<{
     stats: {
+      unifiedEntries: number;
+      gformMapped: number;
       onlineEntries: number;
       registrationsMatched: number;
       participantsMatched: number;
@@ -176,6 +178,8 @@ export function AdminConsole({
       const msg = err instanceof Error ? err.message : 'Roster sync failed.';
       setLastSyncReport({
         stats: {
+          unifiedEntries: 0,
+          gformMapped: 0,
           onlineEntries: 0,
           registrationsMatched: 0,
           participantsMatched: 0,
@@ -603,11 +607,31 @@ export function AdminConsole({
 
               <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-[#CBD5E1] tabular-nums">
                 <span>
-                  Online event_entries:{' '}
+                  Unified view:{' '}
+                  <strong className="font-mono text-[#00F0FF]">
+                    {lastSyncReport.stats.unifiedEntries}
+                  </strong>
+                </span>
+                <span>
+                  Online:{' '}
                   <strong className="font-mono text-[#F8FAFC]">
                     {lastSyncReport.stats.onlineEntries}
                   </strong>
                 </span>
+                <span>
+                  On-spot / GForm:{' '}
+                  <strong className="font-mono text-[#F8FAFC]">
+                    {lastSyncReport.stats.onspotEntries}
+                  </strong>
+                </span>
+                {lastSyncReport.stats.gformMapped > 0 && (
+                  <span>
+                    GForm → On-spot:{' '}
+                    <strong className="font-mono text-[#FDE047]">
+                      {lastSyncReport.stats.gformMapped}
+                    </strong>
+                  </span>
+                )}
                 <span>
                   Registrations joined:{' '}
                   <strong className="font-mono text-[#F8FAFC]">
@@ -618,12 +642,6 @@ export function AdminConsole({
                   Participants joined:{' '}
                   <strong className="font-mono text-[#F8FAFC]">
                     {lastSyncReport.stats.participantsMatched}
-                  </strong>
-                </span>
-                <span>
-                  On-spot entries:{' '}
-                  <strong className="font-mono text-[#F8FAFC]">
-                    {lastSyncReport.stats.onspotEntries}
                   </strong>
                 </span>
               </div>

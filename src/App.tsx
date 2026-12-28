@@ -469,6 +469,7 @@ export default function App() {
         if (entry.email && qEmail && entry.email.trim().toLowerCase() === qEmail) {
           return true;
         }
+        if (!qName) return false;
         const members = Array.isArray(entry.team_members) ? entry.team_members : [];
         const nameMatch =
           entry.display_name.trim().toLowerCase() === qName ||
@@ -478,10 +479,12 @@ export default function App() {
 
         // If the roster entry carries college/department info, verify it aligns
         const collegeOk =
+          !qCollege ||
           !entry.college ||
           entry.college.trim().toLowerCase().includes(qCollege) ||
           qCollege.includes(entry.college.trim().toLowerCase());
         const deptOk =
+          !qDept ||
           !entry.department ||
           entry.department.trim().toLowerCase().includes(qDept) ||
           qDept.includes(entry.department.trim().toLowerCase());
@@ -1114,13 +1117,22 @@ export default function App() {
       for (const e of entries) {
         const ref = String(e.reg_ref ?? '').trim();
         if (!ref) continue;
+        const normalizedMembers = Array.isArray(e.team_members)
+          ? e.team_members.map((m) => String(m ?? '').trim()).filter(Boolean)
+          : typeof e.team_members === 'string'
+            ? String(e.team_members)
+                .split(',')
+                .map((m) => m.trim())
+                .filter(Boolean)
+            : [];
         dedupedByRef.set(ref.toUpperCase(), {
           reg_ref: ref,
-          source_type: e.source_type === 'ONSPOT' ? 'ONSPOT' : 'ONLINE',
+          // Map any GFORM/non-ONLINE source_type safely to ONSPOT to satisfy Project B's CHECK constraint
+          source_type: String(e.source_type ?? '').toUpperCase() === 'ONLINE' ? 'ONLINE' : 'ONSPOT',
           display_name: String(e.display_name ?? ref).trim() || ref,
           email: e.email ? String(e.email).trim() : null,
           college: e.college ? String(e.college).trim() : null,
-          team_members: Array.isArray(e.team_members) ? e.team_members : [],
+          team_members: Array.from(new Set(normalizedMembers)),
         });
       }
       const payload = Array.from(dedupedByRef.values());

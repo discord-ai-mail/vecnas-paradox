@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PartyPopper, Snowflake, Sparkles, Sun } from 'lucide-react';
 import { AmbientCanvas } from './components/AmbientCanvas';
+import { HawkinsAtmosphere } from './components/cinematic/HawkinsAtmosphere';
+import { RiftTransition } from './components/cinematic/RiftTransition';
 import { ClockPreloader } from './components/ClockPreloader';
 import { FloatingSideTimer } from './components/FloatingSideTimer';
 import { FrostDioramaOverlay } from './components/FrostDioramaOverlay';
@@ -86,6 +88,19 @@ export default function App() {
   const [showFrostRest, setShowFrostRest] = useState(false);
   const [seasonMode, setSeasonMode] = useState<SeasonMode>(() => loadSeasonMode());
   const [seasonBurstSeq, setSeasonBurstSeq] = useState(0);
+  const [riftTransitionActive, setRiftTransitionActive] = useState(false);
+  const previousRoundStatusRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    const nextStatus = activeRound?.status;
+    const previousStatus = previousRoundStatusRef.current;
+    if (previousStatus !== undefined && previousStatus !== 'live' && nextStatus === 'live') {
+      setRiftTransitionActive(true);
+    }
+    previousRoundStatusRef.current = nextStatus;
+  }, [activeRound?.id, activeRound?.status]);
+
+  const handleRiftTransitionComplete = useCallback(() => setRiftTransitionActive(false), []);
 
   const autoSeasonId = useMemo(() => detectCurrentSeason(), []);
   const activeSeasonId = seasonMode === 'auto' ? autoSeasonId : seasonMode;
@@ -1523,6 +1538,8 @@ export default function App() {
 
   return (
     <div className="relative min-h-screen bg-[#050508] text-[#F8FAFC]">
+      <HawkinsAtmosphere />
+      <RiftTransition active={riftTransitionActive} onComplete={handleRiftTransitionComplete} />
       {/* Always-Alive Seasonal Ambient Canvas (pointer-events: none, z-index: 0) */}
       <AmbientCanvas
         tensionLevel={view === 'portal' ? 0.14 : tensionLevel}

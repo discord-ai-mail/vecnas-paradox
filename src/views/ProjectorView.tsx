@@ -108,7 +108,7 @@ export function ProjectorView({
   const tickerDurationSec = Math.max(58, tickerTrack.length * 8);
 
   return (
-    <div className="relative z-10 flex min-h-screen flex-col justify-between overflow-hidden bg-[#050508]/60">
+    <div className="vp-projector relative z-10 flex min-h-screen flex-col justify-between overflow-hidden bg-[#050508]/60">
       {/* Pure CSS Animated Mind Flayer Storm + Vecna Shadow Stage Backdrop (zero images) */}
       <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
         <div

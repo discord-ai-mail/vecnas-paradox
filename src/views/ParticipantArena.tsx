@@ -441,7 +441,7 @@ export function ParticipantArena({
         activeRoundAccess.kind === 'scheduled_countdown';
 
       return (
-        <main className="relative z-10 mx-auto max-w-2xl px-4 py-14 text-center sm:px-6">
+        <main className="vp-arena vp-arena--identity relative z-10 mx-auto max-w-2xl px-4 py-14 text-center sm:px-6">
           <div className="mb-8 inline-flex flex-wrap justify-center gap-1 rounded-lg border border-white/10 bg-[#0A101A] p-1">
             {rounds.map((r) => {
               const rAccess = getRoundAccessState(r, nowMs);
@@ -555,7 +555,7 @@ export function ParticipantArena({
     }
 
     return (
-      <main className="relative z-10 mx-auto flex min-h-[70vh] max-w-xl flex-col items-center justify-center px-4 text-center">
+      <main className="vp-arena vp-arena--empty relative z-10 mx-auto flex min-h-[70vh max-w-xl flex-col items-center justify-center px-4 text-center">
         <CharacterAvatar character="Max" mood="calm_focus" size={68} />
         <h2 className="mt-6 font-display text-2xl font-bold text-[#F8FAFC]">
           Check in to enter the arena

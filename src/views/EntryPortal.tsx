@@ -490,7 +490,7 @@ export function EntryPortal({
   })();
 
   return (
-    <main className="relative z-10">
+    <main className="vp-portal relative z-10">
       {/* Hero Split Section */}
       <section className="relative overflow-hidden border-b border-white/10">
         {/* Background CSS Rift Glow */}

@@ -510,14 +510,13 @@ export function EntryPortal({
           {/* Left Narrative Column */}
           <div className="lg:col-span-5 lg:pt-4">
             <p className="font-mono text-xs tracking-[0.2em] text-[#00F0FF]">
-              Buildathon · Flagship Event
+              HAWKINS, INDIANA · SIGNAL DETECTED
             </p>
             <h1 className="mt-4 font-display text-4xl font-bold leading-[1.06] tracking-tight text-[#F8FAFC] sm:text-5xl lg:text-6xl">
-              Outrun the rift before time locks shut.
+              The clock is ticking. Find your way out.
             </h1>
             <p className="mt-5 max-w-lg text-base leading-relaxed text-[#CBD5E1]">
-              A live two-round synchronized challenge. Verify your official registration, choose
-              your character, and enter the waiting lobby before the countdown begins.
+              A live, two-round survival challenge. Confirm your registration, choose your character, and get ready before the next gate opens.
             </p>
 
             {/* Quick Round Snapshot (Dynamic Status, Scheduled Time, Countdown & Duration) */}
@@ -590,8 +589,9 @@ export function EntryPortal({
           <div className="rounded-xl border border-white/10 bg-[#0A101A]/95 p-6 shadow-2xl sm:p-8 lg:col-span-7">
             <div className="flex flex-col justify-between gap-4 border-b border-white/10 pb-5 sm:flex-row sm:items-center">
               <div>
+                <p className="mb-1 font-mono text-[10px] uppercase tracking-[.24em] text-[#79e8ef]">Secure participant access</p>
                 <h2 className="font-display text-xl font-semibold text-[#F8FAFC]">
-                  Login
+                  Enter the Lobby
                 </h2>
               </div>
 

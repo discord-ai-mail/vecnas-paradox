@@ -576,7 +576,7 @@ export function ParticipantArena({
   }
 
   return (
-    <main className="relative z-10 mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+    <main className="vp-arena vp-arena--live relative z-10 mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
       {/* Top Arena Status Strip */}
       <div className="mb-6 flex flex-col justify-between gap-4 border-b border-white/10 pb-5 md:flex-row md:items-center">
         <div className="flex items-center gap-4">

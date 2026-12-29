@@ -91,17 +91,6 @@ export default function App() {
   const [riftTransitionActive, setRiftTransitionActive] = useState(false);
   const previousRoundStatusRef = useRef<string | undefined>(undefined);
 
-  useEffect(() => {
-    const nextStatus = activeRound?.status;
-    const previousStatus = previousRoundStatusRef.current;
-    if (previousStatus !== undefined && previousStatus !== 'live' && nextStatus === 'live') {
-      setRiftTransitionActive(true);
-    }
-    previousRoundStatusRef.current = nextStatus;
-  }, [activeRound?.id, activeRound?.status]);
-
-  const handleRiftTransitionComplete = useCallback(() => setRiftTransitionActive(false), []);
-
   const autoSeasonId = useMemo(() => detectCurrentSeason(), []);
   const activeSeasonId = seasonMode === 'auto' ? autoSeasonId : seasonMode;
   const activeSeason = SEASON_CONFIGS[activeSeasonId];
@@ -287,6 +276,17 @@ export default function App() {
     }
     return state.rounds[0];
   }, [state.rounds, view, selectedRoundId, primarySession]);
+
+  useEffect(() => {
+    const nextStatus = activeRound?.status;
+    const previousStatus = previousRoundStatusRef.current;
+    if (previousStatus !== undefined && previousStatus !== 'live' && nextStatus === 'live') {
+      setRiftTransitionActive(true);
+    }
+    previousRoundStatusRef.current = nextStatus;
+  }, [activeRound?.id, activeRound?.status]);
+
+  const handleRiftTransitionComplete = useCallback(() => setRiftTransitionActive(false), []);
 
   // Strictly scope the displayed participant session to the currently active round
   // so Round 1's completed/escaped state NEVER leaks onto Round 2.

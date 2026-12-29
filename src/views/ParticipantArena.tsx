@@ -442,6 +442,7 @@ export function ParticipantArena({
 
       return (
         <main className="vp-arena vp-arena--identity relative z-10 mx-auto max-w-2xl px-4 py-14 text-center sm:px-6">
+          <p className="mb-3 font-mono text-[10px] uppercase tracking-[.28em] text-[#79e8ef]">Hawkins access terminal // identity confirmed</p>
           <div className="mb-8 inline-flex flex-wrap justify-center gap-1 rounded-lg border border-white/10 bg-[#0A101A] p-1">
             {rounds.map((r) => {
               const rAccess = getRoundAccessState(r, nowMs);
@@ -577,6 +578,10 @@ export function ParticipantArena({
 
   return (
     <main className="vp-arena vp-arena--live relative z-10 mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3 font-mono text-[10px] uppercase tracking-[.2em] text-[#8293a6]">
+        <span>Hawkins network // secure arena channel</span>
+        <span className="inline-flex items-center gap-2 text-[#79e8ef]"><span className="h-1.5 w-1.5 rounded-full bg-[#79e8ef] shadow-[0_0_10px_#79e8ef]" /> Participant link active</span>
+      </div>
       {/* Top Arena Status Strip */}
       <div className="mb-6 flex flex-col justify-between gap-4 border-b border-white/10 pb-5 md:flex-row md:items-center">
         <div className="flex items-center gap-4">

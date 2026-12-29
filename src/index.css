@@ -1336,3 +1336,322 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #2b3a54;
 }
+
+
+/* -------------------------------------------------------------------------
+   VECNA'S PARADOX — view-level visual redesign
+   These styles are deliberately scoped to the real React views. They do not
+   change form state, Supabase calls, timers, submission handlers or routing.
+   ------------------------------------------------------------------------- */
+:root {
+  --vp-ink: #07090e;
+  --vp-panel: rgba(13, 17, 27, .88);
+  --vp-panel-strong: rgba(10, 13, 21, .96);
+  --vp-line: rgba(164, 184, 205, .16);
+  --vp-muted: #9aa8b8;
+  --vp-text: #edf2f8;
+  --vp-red: #f0445c;
+  --vp-cyan: #79e8ef;
+  --vp-gold: #e7b76b;
+}
+.vp-portal, .vp-arena, .vp-admin, .vp-projector {
+  isolation: isolate;
+}
+.vp-portal {
+  color: var(--vp-text);
+  background:
+    radial-gradient(ellipse at 12% 7%, rgba(113, 20, 42, .18), transparent 34rem),
+    radial-gradient(ellipse at 88% 25%, rgba(39, 75, 93, .14), transparent 32rem);
+}
+.vp-portal > section:first-child {
+  border-color: var(--vp-line);
+  background: linear-gradient(115deg, rgba(7, 9, 14, .78), rgba(12, 15, 24, .56));
+}
+.vp-portal > section:first-child > div.relative.mx-auto {
+  padding-top: clamp(3.5rem, 8vw, 7.5rem);
+  padding-bottom: clamp(3.5rem, 8vw, 7.5rem);
+}
+.vp-portal h1 {
+  max-width: 12ch;
+  font-size: clamp(2.8rem, 6.2vw, 5.6rem);
+  line-height: .98;
+  letter-spacing: -.065em;
+  text-shadow: 0 10px 42px rgba(0,0,0,.48);
+}
+.vp-portal h1::first-line { color: #f4f0ed; }
+.vp-portal > section:first-child > div.relative.mx-auto > div:nth-child(2) {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(157, 185, 204, .22);
+  border-radius: 1.2rem;
+  background:
+    linear-gradient(145deg, rgba(18, 25, 37, .97), rgba(7, 10, 17, .97)),
+    var(--vp-panel);
+  box-shadow: 0 28px 90px rgba(0,0,0,.38), inset 0 1px rgba(255,255,255,.045);
+}
+.vp-portal > section:first-child > div.relative.mx-auto > div:nth-child(2)::before,
+.vp-admin::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: 0 0 auto;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(240,68,92,.85), rgba(121,232,239,.6), transparent);
+  opacity: .8;
+}
+.vp-portal > section:first-child > div.relative.mx-auto > div:nth-child(2) input,
+.vp-portal > section:first-child > div.relative.mx-auto > div:nth-child(2) select,
+.vp-portal > section:first-child > div.relative.mx-auto > div:nth-child(2) textarea,
+.vp-admin input, .vp-admin select, .vp-admin textarea,
+.vp-arena input, .vp-arena select, .vp-arena textarea {
+  border-color: rgba(157, 185, 204, .24) !important;
+  border-radius: .7rem !important;
+  background: rgba(3, 6, 11, .78) !important;
+  color: #f2f5f9 !important;
+  box-shadow: inset 0 1px 4px rgba(0,0,0,.24);
+  transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
+}
+.vp-portal input:focus, .vp-portal select:focus, .vp-portal textarea:focus,
+.vp-admin input:focus, .vp-admin select:focus, .vp-admin textarea:focus,
+.vp-arena input:focus, .vp-arena select:focus, .vp-arena textarea:focus {
+  border-color: rgba(121,232,239,.72) !important;
+  box-shadow: 0 0 0 3px rgba(121,232,239,.10), 0 0 24px rgba(121,232,239,.08);
+}
+.vp-portal button, .vp-arena button, .vp-admin button {
+  transition: transform .18s ease, border-color .18s ease, background-color .18s ease, box-shadow .18s ease;
+}
+.vp-portal button:not(:disabled):hover,
+.vp-arena button:not(:disabled):hover,
+.vp-admin button:not(:disabled):hover {
+  transform: translateY(-1px);
+}
+.vp-portal button:focus-visible, .vp-arena button:focus-visible, .vp-admin button:focus-visible,
+.vp-projector button:focus-visible {
+  outline: 2px solid var(--vp-cyan);
+  outline-offset: 3px;
+}
+.vp-portal > section:nth-of-type(2) {
+  position: relative;
+  padding-top: 2.8rem;
+  padding-bottom: 2.8rem;
+}
+.vp-portal > section:nth-of-type(2) > div > div {
+  border-color: var(--vp-line);
+}
+.vp-portal footer {
+  border-color: var(--vp-line);
+  background: rgba(4,6,10,.62);
+}
+
+/* Participant experience: focused mission console, clear hierarchy, readable timer. */
+.vp-arena {
+  color: var(--vp-text);
+  min-height: 70vh;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(116, 23, 43, .16), transparent 38rem),
+    radial-gradient(ellipse at 95% 55%, rgba(41, 103, 116, .10), transparent 32rem);
+}
+.vp-arena > div[class*="rounded-xl"],
+.vp-arena > section [class*="rounded-xl"][class*="border"] {
+  border-color: var(--vp-line) !important;
+  box-shadow: 0 18px 52px rgba(0,0,0,.22);
+}
+.vp-arena h1, .vp-arena h2, .vp-arena h3 {
+  letter-spacing: -.035em;
+}
+.vp-arena input, .vp-arena textarea {
+  min-height: 2.8rem;
+}
+.vp-arena--identity {
+  max-width: 58rem;
+  padding-top: clamp(2.5rem, 6vw, 5rem);
+  padding-bottom: clamp(3rem, 7vw, 5.5rem);
+}
+.vp-arena--empty {
+  max-width: 56rem;
+}
+
+/* Staff console: operational dashboard, not a generic dark form. */
+.vp-admin {
+  max-width: 90rem;
+  padding-top: clamp(1.5rem, 4vw, 3.5rem);
+  padding-bottom: 4rem;
+}
+.vp-admin > div:first-child {
+  position: relative;
+  padding: 1.25rem 0 1.5rem;
+  border-color: var(--vp-line);
+}
+.vp-admin h1 {
+  font-size: clamp(1.8rem, 3vw, 2.65rem);
+  letter-spacing: -.055em;
+}
+.vp-admin section [class*="rounded-xl"][class*="border"],
+.vp-admin > div[class*="rounded-xl"],
+.vp-admin [class*="bg-[#0A101A]"] {
+  border-color: var(--vp-line) !important;
+  box-shadow: 0 14px 44px rgba(0,0,0,.18);
+}
+.vp-admin table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.vp-admin th {
+  color: #b5c3d1;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  font-size: .66rem;
+}
+.vp-admin td, .vp-admin th {
+  border-color: rgba(164,184,205,.10);
+}
+.vp-admin tbody tr:hover {
+  background: rgba(121,232,239,.035);
+}
+
+/* Projector: full-screen broadcast composition with cinematic contrast. */
+.vp-projector {
+  min-height: 100svh;
+  color: #f5f2ed;
+  background:
+    radial-gradient(ellipse at 50% 30%, rgba(114, 18, 40, .30), transparent 42rem),
+    linear-gradient(180deg, #080a10 0%, #0d0a10 52%, #050609 100%) !important;
+}
+.vp-projector header {
+  padding: clamp(1rem, 2.8vw, 2.2rem) clamp(1rem, 4vw, 4rem);
+  border-bottom: 1px solid rgba(164,184,205,.12);
+  background: linear-gradient(180deg, rgba(3,5,9,.78), transparent);
+}
+.vp-projector main {
+  width: min(100% - 2rem, 100rem);
+  gap: clamp(1.5rem, 4vh, 3rem);
+}
+.vp-projector main > div:first-child > p:first-child {
+  color: #c1cbd5;
+  letter-spacing: .32em;
+  font-size: clamp(.68rem, 1.1vw, .9rem);
+}
+.vp-projector main > div:first-child h1 {
+  font-size: clamp(5rem, 15vw, 13rem);
+  line-height: .82;
+  letter-spacing: -.09em;
+  text-shadow: 0 0 36px rgba(240,68,92,.22), 0 18px 90px rgba(0,0,0,.7);
+}
+.vp-projector main [class*="rounded-xl"] {
+  border-color: rgba(164,184,205,.18);
+  background-color: rgba(10,13,20,.74);
+  backdrop-filter: blur(14px);
+}
+.vp-projector footer {
+  border-top: 1px solid rgba(164,184,205,.12);
+  background: rgba(3,5,9,.55);
+}
+@media (max-width: 640px) {
+  .vp-portal > section:first-child > div.relative.mx-auto { gap: 2rem; padding-top: 3rem; padding-bottom: 3rem; }
+  .vp-portal h1 { font-size: clamp(2.65rem, 13vw, 4rem); }
+  .vp-portal > section:first-child > div.relative.mx-auto > div:nth-child(2) { padding: 1.15rem; }
+  .vp-admin { padding-left: 1rem; padding-right: 1rem; }
+  .vp-projector header { align-items: flex-start; gap: .75rem; flex-wrap: wrap; }
+  .vp-projector main { padding-left: .25rem; padding-right: .25rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vp-portal button, .vp-arena button, .vp-admin button { transition: none; }
+  .vp-portal button:not(:disabled):hover, .vp-arena button:not(:disabled):hover, .vp-admin button:not(:disabled):hover { transform: none; }
+}
+
+
+/* Final view pass: deliberate hierarchy, quieter chrome, responsive broadcast UI. */
+.vp-portal > section:first-child {
+  min-height: min(780px, calc(100svh - 3.5rem));
+  display: flex;
+  align-items: center;
+}
+.vp-portal > section:first-child > div.relative.mx-auto {
+  width: 100%;
+}
+.vp-portal > section:first-child h1 {
+  max-width: 10.5ch;
+  text-wrap: balance;
+}
+.vp-portal > section:first-child > div.relative.mx-auto > div:nth-child(2) {
+  backdrop-filter: blur(22px);
+  border-color: rgba(197, 213, 226, .2);
+}
+.vp-portal > section:first-child > div.relative.mx-auto > div:nth-child(2) h2 {
+  font-size: clamp(1.2rem, 2vw, 1.65rem);
+  letter-spacing: -.035em;
+}
+.vp-portal > section:first-child > div.relative.mx-auto > div:nth-child(2) button[aria-pressed="true"],
+.vp-portal > section:first-child > div.relative.mx-auto > div:nth-child(2) button:focus-visible {
+  box-shadow: 0 0 0 1px rgba(121,232,239,.24), 0 0 22px rgba(121,232,239,.08);
+}
+.vp-arena--live {
+  isolation: isolate;
+  position: relative;
+}
+.vp-arena--live::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: 0 -2rem auto;
+  height: 18rem;
+  background: radial-gradient(ellipse at 50% 0%, rgba(176,25,52,.17), transparent 72%);
+}
+.vp-arena--live > div:first-child {
+  padding-top: .5rem;
+}
+.vp-arena--live > div:first-child > div:last-child {
+  border-color: rgba(121,232,239,.28);
+  background: linear-gradient(145deg, rgba(12,20,30,.94), rgba(7,10,17,.94));
+  box-shadow: 0 12px 38px rgba(0,0,0,.28), inset 0 1px rgba(255,255,255,.045);
+}
+.vp-arena--live section {
+  backdrop-filter: blur(12px);
+}
+.vp-admin > div:first-child::after {
+  content: "HAWKINS EVENT CONTROL";
+  display: block;
+  margin-top: .75rem;
+  color: rgba(154,168,184,.62);
+  font: 600 .62rem/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: .24em;
+}
+.vp-admin > div:nth-child(2) {
+  align-items: center;
+}
+.vp-admin section > div[class*="grid"] > div,
+.vp-admin section [class*="rounded-xl"][class*="border"] {
+  backdrop-filter: blur(12px);
+}
+.vp-admin button {
+  min-height: 2.25rem;
+}
+.vp-projector {
+  isolation: isolate;
+}
+.vp-projector > header,
+.vp-projector > main,
+.vp-projector > footer {
+  position: relative;
+  z-index: 2;
+}
+.vp-projector main > div:first-child h1 {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.vp-projector__film {
+  z-index: 0;
+}
+@media (max-width: 900px) {
+  .vp-portal > section:first-child { min-height: auto; }
+  .vp-portal > section:first-child > div.relative.mx-auto { align-items: stretch; }
+}
+@media (max-width: 640px) {
+  .vp-portal > section:first-child h1 { max-width: 12ch; }
+  .vp-arena--live { padding-top: 1.25rem; }
+  .vp-projector main > div:first-child h1 { font-size: clamp(4rem, 18vw, 7rem); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vp-arena--live::before { display: none; }
+}

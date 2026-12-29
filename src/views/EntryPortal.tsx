@@ -28,6 +28,7 @@ import {
 } from '../types/event';
 import { CharacterAvatar } from '../components/CharacterAvatar';
 import { CharacterRosterShowcase } from '../components/CharacterRosterShowcase';
+import { CinematicVideo } from '../components/cinematic/CinematicVideo';
 import { getRegistryClient } from '../lib/supabaseClients';
 import {
   getParticipantRoundSummary,
@@ -490,31 +491,32 @@ export function EntryPortal({
   })();
 
   return (
-    <main className="relative z-10">
+    <main className="vp-portal relative z-10">
       {/* Hero Split Section */}
-      <section className="relative overflow-hidden border-b border-white/10">
+      <section className="relative isolate overflow-hidden border-b border-white/10">
+        <CinematicVideo src="/cinematics/hawkins-clock-intro.mp4" poster="/cinematics/hawkins-clock-intro.jpg" className="vp-cinematic-video--intro z-0 opacity-45" />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-r from-[#050508]/95 via-[#050508]/70 to-[#050508]/35" />
         {/* Background CSS Rift Glow */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0"
+          className="pointer-events-none absolute inset-0 z-[2]"
           style={{
             background:
               'radial-gradient(circle at 55% 40%, rgba(0,240,255,0.14), rgba(231,29,54,0.12) 45%, #050508 82%)',
           }}
         />
 
-        <div className="relative mx-auto grid max-w-7xl items-start gap-10 px-4 py-12 sm:px-6 md:py-16 lg:grid-cols-12 lg:gap-12 lg:px-8">
+        <div className="relative z-[3] mx-auto grid max-w-7xl items-start gap-10 px-4 py-12 sm:px-6 md:py-16 lg:grid-cols-12 lg:gap-12 lg:px-8">
           {/* Left Narrative Column */}
           <div className="lg:col-span-5 lg:pt-4">
             <p className="font-mono text-xs tracking-[0.2em] text-[#00F0FF]">
-              Buildathon · Flagship Event
+              HAWKINS, INDIANA · SIGNAL DETECTED
             </p>
             <h1 className="mt-4 font-display text-4xl font-bold leading-[1.06] tracking-tight text-[#F8FAFC] sm:text-5xl lg:text-6xl">
-              Outrun the rift before time locks shut.
+              The clock is ticking. Find your way out.
             </h1>
             <p className="mt-5 max-w-lg text-base leading-relaxed text-[#CBD5E1]">
-              A live two-round synchronized challenge. Verify your official registration, choose
-              your character, and enter the waiting lobby before the countdown begins.
+              A live, two-round survival challenge. Confirm your registration, choose your character, and get ready before the next gate opens.
             </p>
 
             {/* Quick Round Snapshot (Dynamic Status, Scheduled Time, Countdown & Duration) */}
@@ -587,8 +589,9 @@ export function EntryPortal({
           <div className="rounded-xl border border-white/10 bg-[#0A101A]/95 p-6 shadow-2xl sm:p-8 lg:col-span-7">
             <div className="flex flex-col justify-between gap-4 border-b border-white/10 pb-5 sm:flex-row sm:items-center">
               <div>
+                <p className="mb-1 font-mono text-[10px] uppercase tracking-[.24em] text-[#79e8ef]">Secure participant access</p>
                 <h2 className="font-display text-xl font-semibold text-[#F8FAFC]">
-                  Login
+                  Enter the Lobby
                 </h2>
               </div>
 

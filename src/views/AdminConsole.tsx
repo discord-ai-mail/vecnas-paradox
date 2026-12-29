@@ -417,13 +417,15 @@ export function AdminConsole({
   };
 
   return (
-    <main className="relative z-10 mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+    <main className="vp-admin relative z-10 mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
       {/* Header Row */}
       <div className="flex flex-col justify-between gap-4 border-b border-white/10 pb-5 lg:flex-row lg:items-center">
         <div>
+          <p className="mb-1 font-mono text-[10px] uppercase tracking-[.26em] text-[#79e8ef]">Hawkins operations // restricted access</p>
           <h1 className="font-display text-2xl font-bold text-[#F8FAFC]">
             Head Command Center
           </h1>
+          <p className="mt-1 max-w-xl text-xs leading-relaxed text-[#94A3B8]">Monitor the live arena, manage round access, and coordinate the event from one control surface.</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">

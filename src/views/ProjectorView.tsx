@@ -110,7 +110,6 @@ export function ProjectorView({
 
   return (
     <div className="vp-projector relative z-10 flex min-h-screen flex-col justify-between overflow-hidden bg-[#050508]/60">
-      <CinematicVideo src="/cinematics/upside-down-stage-loop.mp4" poster="/cinematics/upside-down-stage-loop.jpg" loop className="vp-projector__film z-0 opacity-45" />
       {/* Pure CSS Animated Mind Flayer Storm + Vecna Shadow Stage Backdrop (zero images) */}
       <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
         <div
@@ -140,6 +139,7 @@ export function ProjectorView({
         </div>
       </div>
 
+      <CinematicVideo src="/cinematics/upside-down-stage-loop.mp4" poster="/cinematics/upside-down-stage-loop.jpg" loop className="vp-projector__film z-0 opacity-45" />
       {/* Minimal top edge controls */}
       <header className="relative z-10 flex items-center justify-between px-8 py-5">
         <div className="flex items-center gap-3 text-xs tracking-[0.22em] text-[#CBD5E1]">

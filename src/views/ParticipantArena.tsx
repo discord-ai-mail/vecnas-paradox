@@ -555,7 +555,7 @@ export function ParticipantArena({
     }
 
     return (
-      <main className="vp-arena vp-arena--empty relative z-10 mx-auto flex min-h-[70vh max-w-xl flex-col items-center justify-center px-4 text-center">
+      <main className="vp-arena vp-arena--empty relative z-10 mx-auto flex min-h-[70vh] max-w-xl flex-col items-center justify-center px-4 text-center">
         <CharacterAvatar character="Max" mood="calm_focus" size={68} />
         <h2 className="mt-6 font-display text-2xl font-bold text-[#F8FAFC]">
           Check in to enter the arena

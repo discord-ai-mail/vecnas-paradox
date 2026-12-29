@@ -1558,3 +1558,100 @@
   .vp-portal button, .vp-arena button, .vp-admin button { transition: none; }
   .vp-portal button:not(:disabled):hover, .vp-arena button:not(:disabled):hover, .vp-admin button:not(:disabled):hover { transform: none; }
 }
+
+
+/* Final view pass: deliberate hierarchy, quieter chrome, responsive broadcast UI. */
+.vp-portal > section:first-child {
+  min-height: min(780px, calc(100svh - 3.5rem));
+  display: flex;
+  align-items: center;
+}
+.vp-portal > section:first-child > div.relative.mx-auto {
+  width: 100%;
+}
+.vp-portal > section:first-child h1 {
+  max-width: 10.5ch;
+  text-wrap: balance;
+}
+.vp-portal > section:first-child > div.relative.mx-auto > div:nth-child(2) {
+  backdrop-filter: blur(22px);
+  border-color: rgba(197, 213, 226, .2);
+}
+.vp-portal > section:first-child > div.relative.mx-auto > div:nth-child(2) h2 {
+  font-size: clamp(1.2rem, 2vw, 1.65rem);
+  letter-spacing: -.035em;
+}
+.vp-portal > section:first-child > div.relative.mx-auto > div:nth-child(2) button[aria-pressed="true"],
+.vp-portal > section:first-child > div.relative.mx-auto > div:nth-child(2) button:focus-visible {
+  box-shadow: 0 0 0 1px rgba(121,232,239,.24), 0 0 22px rgba(121,232,239,.08);
+}
+.vp-arena--live {
+  isolation: isolate;
+  position: relative;
+}
+.vp-arena--live::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: 0 -2rem auto;
+  height: 18rem;
+  background: radial-gradient(ellipse at 50% 0%, rgba(176,25,52,.17), transparent 72%);
+}
+.vp-arena--live > div:first-child {
+  padding-top: .5rem;
+}
+.vp-arena--live > div:first-child > div:last-child {
+  border-color: rgba(121,232,239,.28);
+  background: linear-gradient(145deg, rgba(12,20,30,.94), rgba(7,10,17,.94));
+  box-shadow: 0 12px 38px rgba(0,0,0,.28), inset 0 1px rgba(255,255,255,.045);
+}
+.vp-arena--live section {
+  backdrop-filter: blur(12px);
+}
+.vp-admin > div:first-child::after {
+  content: "HAWKINS EVENT CONTROL";
+  display: block;
+  margin-top: .75rem;
+  color: rgba(154,168,184,.62);
+  font: 600 .62rem/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: .24em;
+}
+.vp-admin > div:nth-child(2) {
+  align-items: center;
+}
+.vp-admin section > div[class*="grid"] > div,
+.vp-admin section [class*="rounded-xl"][class*="border"] {
+  backdrop-filter: blur(12px);
+}
+.vp-admin button {
+  min-height: 2.25rem;
+}
+.vp-projector {
+  isolation: isolate;
+}
+.vp-projector > header,
+.vp-projector > main,
+.vp-projector > footer {
+  position: relative;
+  z-index: 2;
+}
+.vp-projector main > div:first-child h1 {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.vp-projector__film {
+  z-index: 0;
+}
+@media (max-width: 900px) {
+  .vp-portal > section:first-child { min-height: auto; }
+  .vp-portal > section:first-child > div.relative.mx-auto { align-items: stretch; }
+}
+@media (max-width: 640px) {
+  .vp-portal > section:first-child h1 { max-width: 12ch; }
+  .vp-arena--live { padding-top: 1.25rem; }
+  .vp-projector main > div:first-child h1 { font-size: clamp(4rem, 18vw, 7rem); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vp-arena--live::before { display: none; }
+}

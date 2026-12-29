@@ -1,3 +1,4 @@
+import { CinematicVideo } from '../components/cinematic/CinematicVideo';
 import { useState } from 'react';
 import { ArrowLeft, Crown, Music, VolumeX, Zap } from 'lucide-react';
 import type {
@@ -109,6 +110,7 @@ export function ProjectorView({
 
   return (
     <div className="vp-projector relative z-10 flex min-h-screen flex-col justify-between overflow-hidden bg-[#050508]/60">
+      <CinematicVideo src="/cinematics/upside-down-stage-loop.mp4" poster="/cinematics/upside-down-stage-loop.jpg" loop className="vp-projector__film z-0 opacity-45" />
       {/* Pure CSS Animated Mind Flayer Storm + Vecna Shadow Stage Backdrop (zero images) */}
       <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
         <div

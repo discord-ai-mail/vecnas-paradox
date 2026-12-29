@@ -20,3 +20,11 @@
 @keyframes vp-rift-breathe{0%,100%{opacity:.07;transform:rotate(-22deg) scale(.92)}50%{opacity:.2;transform:rotate(-18deg) scale(1.08)}}
 @keyframes vp-embers-drift{from{transform:translateY(0)}to{transform:translateY(-180px)}}
 @media(prefers-reduced-motion:reduce){.vp-hawkins-atmosphere__rift,.vp-hawkins-atmosphere__embers{animation:none}}
+
+/* Director footage layers: live UI always remains above the film. */
+.vp-rift-transition__video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.72}
+.vp-rift-transition__scrim{position:absolute;inset:0;z-index:1;background:linear-gradient(180deg,rgba(4,5,9,.28),rgba(4,5,9,.58)),radial-gradient(ellipse at center,transparent 12%,rgba(5,5,8,.58) 100%)}
+.vp-rift-transition__tear{z-index:2}
+.vp-rift-transition p{z-index:3}
+.vp-projector__film{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.48;mix-blend-mode:screen}
+@media(prefers-reduced-motion:reduce){.vp-rift-transition__video,.vp-projector__film{display:none}}

@@ -28,6 +28,7 @@ import {
 } from '../types/event';
 import { CharacterAvatar } from '../components/CharacterAvatar';
 import { CharacterRosterShowcase } from '../components/CharacterRosterShowcase';
+import { CinematicVideo } from '../components/cinematic/CinematicVideo';
 import { getRegistryClient } from '../lib/supabaseClients';
 import {
   getParticipantRoundSummary,
@@ -492,18 +493,20 @@ export function EntryPortal({
   return (
     <main className="vp-portal relative z-10">
       {/* Hero Split Section */}
-      <section className="relative overflow-hidden border-b border-white/10">
+      <section className="relative isolate overflow-hidden border-b border-white/10">
+        <CinematicVideo src="/cinematics/hawkins-clock-intro.mp4" poster="/cinematics/hawkins-clock-intro.jpg" className="vp-cinematic-video--intro z-0 opacity-45" />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-r from-[#050508]/95 via-[#050508]/70 to-[#050508]/35" />
         {/* Background CSS Rift Glow */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0"
+          className="pointer-events-none absolute inset-0 z-[2]"
           style={{
             background:
               'radial-gradient(circle at 55% 40%, rgba(0,240,255,0.14), rgba(231,29,54,0.12) 45%, #050508 82%)',
           }}
         />
 
-        <div className="relative mx-auto grid max-w-7xl items-start gap-10 px-4 py-12 sm:px-6 md:py-16 lg:grid-cols-12 lg:gap-12 lg:px-8">
+        <div className="relative z-[3] mx-auto grid max-w-7xl items-start gap-10 px-4 py-12 sm:px-6 md:py-16 lg:grid-cols-12 lg:gap-12 lg:px-8">
           {/* Left Narrative Column */}
           <div className="lg:col-span-5 lg:pt-4">
             <p className="font-mono text-xs tracking-[0.2em] text-[#00F0FF]">

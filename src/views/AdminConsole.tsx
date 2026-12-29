@@ -417,7 +417,7 @@ export function AdminConsole({
   };
 
   return (
-    <main className="relative z-10 mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+    <main className="vp-admin relative z-10 mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
       {/* Header Row */}
       <div className="flex flex-col justify-between gap-4 border-b border-white/10 pb-5 lg:flex-row lg:items-center">
         <div>

@@ -56,10 +56,20 @@ export function isPongalSeason(id: SeasonId): boolean {
 }
 
 /**
- * Strictly automatic calendar-based seasonal detection.
- * - Dec 15 – Dec 29: Christmas
- * - Dec 30 – Dec 31 & Jan 1 – Jan 10: New Year 2027
- * - Jan 14 – Jan 18: Authentic Tamil Pongal celebration days
+ * True during New Year (Jan 1 – Jan 10) AND after Jan 13 during Pongal main days
+ * so the New Year 2027 visual effect follows seamlessly alongside Pongal.
+ */
+export function hasNewYearEffectFollow(date: Date = new Date()): boolean {
+  const month = date.getMonth() + 1;
+  const day = date.getDate();
+  return month === 1 && ((day >= 1 && day <= 10) || (day >= 14 && day <= 18));
+}
+
+/**
+ * Strictly automatic calendar-based seasonal detection:
+ * - Dec 15 – Dec 31 (through 23:59:59): Christmas
+ * - Jan 1 00:00:00 – Jan 10 23:59:59 (accurately 01-01-2027 00:00): New Year 2027
+ * - Jan 14 – Jan 18 (after Jan 13): Main Tamil Pongal days
  *   (Suriya Pongal, Maatu Pongal, Thiruvalluvar Pongal, Ulavar Thirunaal, Kaanum Pongal)
  * - Otherwise: Hawkins Night
  */
@@ -67,13 +77,13 @@ export function detectCurrentSeason(date: Date = new Date()): SeasonId {
   const month = date.getMonth() + 1; // 1-12
   const day = date.getDate(); // 1-31
 
-  // Christmas season: Dec 15 - Dec 29
-  if (month === 12 && day >= 15 && day <= 29) return 'christmas';
+  // Christmas season runs strictly through Dec 31 23:59:59
+  if (month === 12 && day >= 15) return 'christmas';
 
-  // New Year 2027 celebration: Dec 30 - Dec 31 and 01-01-2027 to 10-01-2027
-  if ((month === 12 && day >= 30) || (month === 1 && day <= 10)) return 'new_year';
+  // New Year 2027 begins accurately at 01-01-2027 00:00:00 through 10-01-2027 23:59:59
+  if (month === 1 && day >= 1 && day <= 10) return 'new_year';
 
-  // Authentic Tamil Pongal days starting Jan 14 (after the 13th)
+  // Main Tamil Pongal days after Jan 13
   if (month === 1 && day === 14) return 'suriya_pongal';
   if (month === 1 && day === 15) return 'maatu_pongal';
   if (month === 1 && day === 16) return 'thiruvalluvar_pongal';
@@ -86,7 +96,7 @@ export function detectCurrentSeason(date: Date = new Date()): SeasonId {
 /**
  * Returns the automatic seasonal sequence for the given date.
  * - After Jan 13 (Jan 14 – Jan 18): starts on today's exact Tamil Pongal day and
- *   automatically mixes New Year 2027 sequentially alongside all 5 Pongal celebrations.
+ *   automatically follows with New Year 2027 sequentially alongside all 5 main Pongal days.
  * - On all other dates: returns the single automatic season for that date.
  */
 export function getAutoSeasonSequence(date: Date = new Date()): SeasonId[] {
@@ -98,7 +108,7 @@ export function getAutoSeasonSequence(date: Date = new Date()): SeasonId[] {
       ...PONGAL_SEASON_IDS.slice(startIdx),
       ...PONGAL_SEASON_IDS.slice(0, startIdx),
     ];
-    // Dynamically mix New Year 2027 sequentially alongside the 5 Tamil Pongal days
+    // Carry the New Year 2027 effect sequentially alongside all 5 main Pongal days
     return [
       rotated[0],
       'new_year',

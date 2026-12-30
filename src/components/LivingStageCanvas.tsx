@@ -293,7 +293,7 @@ export function LivingStageCanvas({
     fxStateRef.current.bellVel = 0;
     fxStateRef.current.lampBoost = 0;
 
-    if (season.id === 'new_year') {
+    if (season.id === 'new_year' || Boolean(season.pongalVariant)) {
       const scale = Math.min(1.0, Math.max(0.56, w / 1180));
       yearDotsRef.current = buildYearDots(w * 0.36, h * 0.25, scale, ['#FEF08A', '#FFFFFF', '#38BDF8', '#FB7185']);
     } else {
@@ -500,7 +500,7 @@ export function LivingStageCanvas({
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      if (seasonRef.current.id === 'new_year') {
+      if (seasonRef.current.id === 'new_year' || Boolean(seasonRef.current.pongalVariant)) {
         const scale = Math.min(1.0, Math.max(0.56, width / 1180));
         yearDotsRef.current = buildYearDots(width * 0.36, height * 0.25, scale, ['#FEF08A', '#FFFFFF', '#38BDF8', '#FB7185']);
       }
@@ -697,12 +697,15 @@ export function LivingStageCanvas({
         ctx.restore();
       }
 
-      // ─── 3. NEW YEAR 2027 SPARKLER CONSTELLATION (silent until a team wins!) ───
+      // ─── 3. NEW YEAR 2027 SPARKLER CONSTELLATION (follows into Jan 14–18 Pongal main days; silent until win!) ───
       const activeWinner = winnerRef.current;
-      if (!prefersReduced && cur.id === 'new_year') {
-        // Draw living 2027 particle constellation quietly in background; rockets burst ONLY on win!
-        const targetForm = activeWinner ? 1 : cIdx === 2 ? 0.85 : cIdx === 1 ? 0.3 + cProg * 0.4 : 0.14;
-        if (yearDotsRef.current.length > 0 && targetForm > 0.1) {
+      const showYearConstellation = cur.id === 'new_year' || Boolean(cur.pongalVariant);
+      if (!prefersReduced && showYearConstellation) {
+        // Draw living 2027 particle constellation softly behind Pongal days and boldly during New Year; rockets burst ONLY on win!
+        const baseAlpha = cur.id === 'new_year' ? 1 : 0.42;
+        const targetForm =
+          (activeWinner ? 1 : cIdx === 2 ? 0.85 : cIdx === 1 ? 0.3 + cProg * 0.4 : 0.14) * baseAlpha;
+        if (yearDotsRef.current.length > 0 && targetForm > 0.08) {
           for (const d of yearDotsRef.current) {
             d.x += (d.tx - d.x) * Math.min(1, dt * 2.6);
             d.y += (d.ty - d.y) * Math.min(1, dt * 2.6);

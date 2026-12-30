@@ -19,11 +19,10 @@ import {
   type LivingStageHandle,
   type WallDramaVisual,
 } from './LivingStageCanvas';
-import { deriveGateStateFromRound } from './UpsideDownEntities';
+import { deriveRoundDisplayState } from './UpsideDownEntities';
 import { computeRulerVerdict } from '../lib/rulerLogic';
 import { SEASON_CHAPTERS } from '../lib/livingScene';
 import {
-  PONGAL_SEASON_IDS,
   SEASON_CONFIGS,
   detectCurrentSeason,
   type SeasonConfig,
@@ -39,9 +38,6 @@ interface FrostDioramaOverlayProps {
   tensionLevel: number;
   showTimer?: boolean;
   season?: SeasonConfig;
-  pongalPreviewIdx?: number | null;
-  onSelectPongalPreview?: (idx: number) => void;
-  onExitPongalPreview?: () => void;
   onDismiss: () => void;
 }
 
@@ -162,9 +158,6 @@ export function FrostDioramaOverlay({
   tensionLevel,
   showTimer = false,
   season: controlledSeason,
-  pongalPreviewIdx = null,
-  onSelectPongalPreview,
-  onExitPongalPreview,
   onDismiss,
 }: FrostDioramaOverlayProps) {
   const season = controlledSeason ?? SEASON_CONFIGS[detectCurrentSeason()];
@@ -190,10 +183,20 @@ export function FrostDioramaOverlay({
     [activeRound, sessions]
   );
 
-  const isLiveRound = activeRound?.status === 'live';
   const hasRealSessions = roundSessions.length > 0;
-
-  const gateState = deriveGateStateFromRound(activeRound?.status);
+  const allSessionsResolved =
+    hasRealSessions &&
+    roundSessions.every(
+      (s) =>
+        s.escape_status === 'escaped_real_world' ||
+        s.escape_status === 'trapped_upside_down'
+    );
+  const roundDisplayState = deriveRoundDisplayState(activeRound?.status, remainingSeconds, {
+    allResolved: allSessionsResolved,
+    hasParticipants: hasRealSessions,
+  });
+  const isLiveRound = roundDisplayState.isActive;
+  const gateState = roundDisplayState.gateState;
   const ruler = useMemo(
     () => computeRulerVerdict(roundSessions, gateState),
     [roundSessions, gateState]
@@ -912,8 +915,19 @@ export function FrostDioramaOverlay({
             {season.tamilLabel ? `${season.tamilLabel} · ${season.label}` : season.label}
           </span>
           {activeRound && (
-            <span className="font-mono text-[#CBD5E1]/75">
-              · Round {activeRound.round_number} ({activeRound.status})
+            <span
+              className="font-mono font-medium"
+              style={{
+                color: roundDisplayState.phase === 'completed'
+                  ? '#34D399'
+                  : roundDisplayState.phase === 'ended'
+                    ? '#FB7185'
+                    : roundDisplayState.phase === 'paused'
+                      ? '#FCD34D'
+                      : 'rgba(203,213,225,0.82)',
+              }}
+            >
+              · Round {activeRound.round_number} · {roundDisplayState.label}
             </span>
           )}
         </div>
@@ -986,6 +1000,8 @@ export function FrostDioramaOverlay({
             remainingSeconds={remainingSeconds}
             remainingRatio={remainingRatio}
             tensionLevel={tensionLevel}
+            allResolved={allSessionsResolved}
+            hasParticipants={hasRealSessions}
             placement="overlay"
           />
         )}
@@ -1170,40 +1186,6 @@ export function FrostDioramaOverlay({
             );
           })}
         </div>
-
-        {pongalPreviewIdx !== null && onSelectPongalPreview && (
-          <div className="pointer-events-auto inline-flex flex-wrap items-center gap-0.5 rounded-full border border-[#FBBF24]/35 bg-[#120b05]/80 p-1 backdrop-blur-md">
-            {PONGAL_SEASON_IDS.map((sid, idx) => {
-              const cfg = SEASON_CONFIGS[sid];
-              const active = pongalPreviewIdx === idx;
-              const shortName = cfg.label.replace(' Pongal', '').replace(' Thirunaal', '');
-              return (
-                <button
-                  key={sid}
-                  type="button"
-                  onClick={() => onSelectPongalPreview(idx)}
-                  className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                    active ? 'bg-white/15 text-white' : 'text-[#FDE68A]/70 hover:text-white'
-                  }`}
-                  style={active ? { color: cfg.accent } : undefined}
-                >
-                  {shortName}
-                </button>
-              );
-            })}
-            {onExitPongalPreview && (
-              <button
-                type="button"
-                onClick={onExitPongalPreview}
-                title="Exit Pongal preview"
-                aria-label="Exit Pongal preview"
-                className="ml-0.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[#FDE68A]/70 transition-colors hover:bg-white/10 hover:text-white"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            )}
-          </div>
-        )}
 
         <button
           type="button"

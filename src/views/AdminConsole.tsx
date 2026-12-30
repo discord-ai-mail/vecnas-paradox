@@ -35,7 +35,7 @@ import { formatClock, makeId } from '../lib/formatters';
 import { pickPreferredRound } from '../lib/eventStore';
 import { CharacterAvatar, deriveAvatarMood } from '../components/CharacterAvatar';
 import { ExitRiftTracker } from '../components/ExitRiftTracker';
-import { deriveGateStateFromRound } from '../components/UpsideDownEntities';
+import { deriveRoundDisplayState } from '../components/UpsideDownEntities';
 import { SetupScriptsDrawer } from '../components/SetupScriptsDrawer';
 import { ResponseAnswerCard, ResponsesViewer } from '../components/ResponsesViewer';
 import { RoundSchedulePanel } from '../components/RoundSchedulePanel';
@@ -279,6 +279,21 @@ export function AdminConsole({
     }
     return activeRound.duration_seconds;
   })();
+
+  const activeRoundSessions = activeRound
+    ? sessions.filter((s) => s.round_id === activeRound.id)
+    : sessions;
+  const allRoundSessionsResolved =
+    activeRoundSessions.length > 0 &&
+    activeRoundSessions.every(
+      (s) =>
+        s.escape_status === 'escaped_real_world' ||
+        s.escape_status === 'trapped_upside_down'
+    );
+  const roundDisplayState = deriveRoundDisplayState(activeRound?.status, remainingSecDisplay, {
+    allResolved: allRoundSessionsResolved,
+    hasParticipants: activeRoundSessions.length > 0,
+  });
 
   const groups = [
     { key: 'in_lobby', label: 'In Lobby', items: filteredSessions.filter((s) => s.escape_status === 'in_lobby') },
@@ -763,11 +778,11 @@ export function AdminConsole({
 
           {/* Dynamic Live Rift Capture Stage (same non-looping Vecna / Demodog / Mind Flayer flow as Projector & Lobby!) */}
           <ExitRiftTracker
-            sessions={sessions.filter((s) => !activeRound || s.round_id === activeRound.id)}
+            sessions={activeRoundSessions}
             totalQuestions={roundQuestions.length}
             remainingRatio={remainingRatio}
-            isLive={Boolean(activeRound?.status === 'live' || activeRound?.status === 'paused')}
-            gateState={deriveGateStateFromRound(activeRound?.status)}
+            isLive={Boolean(roundDisplayState.isActive || roundDisplayState.phase === 'paused')}
+            gateState={roundDisplayState.gateState}
             compact
           />
 
@@ -795,7 +810,7 @@ export function AdminConsole({
                           escapeStatus: s.escape_status,
                           remainingRatio,
                           idleHesitation: s.idle_hesitation,
-                          isLive: activeRound?.status === 'live',
+                          isLive: roundDisplayState.isActive,
                         });
                         return (
                           <button
@@ -1158,7 +1173,21 @@ export function AdminConsole({
             <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-5">
               <div>
                 <p className="text-xs text-[#94A3B8]">
-                  Round {activeRound.round_number} · {activeRound.status.toUpperCase()}
+                  Round {activeRound.round_number} ·{' '}
+                  <span
+                    style={{
+                      color:
+                        roundDisplayState.phase === 'completed'
+                          ? '#34D399'
+                          : roundDisplayState.phase === 'ended'
+                            ? '#FB7185'
+                            : roundDisplayState.phase === 'paused'
+                              ? '#FCD34D'
+                              : '#00F0FF',
+                    }}
+                  >
+                    {roundDisplayState.label.toUpperCase()}
+                  </span>
                 </p>
                 <h2 className="mt-1 font-display text-2xl font-bold text-[#F8FAFC]">
                   {activeRound.title}
@@ -1282,7 +1311,7 @@ export function AdminConsole({
                       escapeStatus: inspectedSession.escape_status,
                       remainingRatio,
                       idleHesitation: inspectedSession.idle_hesitation,
-                      isLive: activeRound?.status === 'live',
+                      isLive: roundDisplayState.isActive,
                     })}
                     size={34}
                   />

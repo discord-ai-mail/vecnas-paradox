@@ -7,7 +7,7 @@ import type {
   ParticipantSession,
 } from '../types/event';
 import { ExitRiftTracker } from '../components/ExitRiftTracker';
-import { deriveGateStateFromRound } from '../components/UpsideDownEntities';
+import { deriveRoundDisplayState } from '../components/UpsideDownEntities';
 import { formatClock } from '../lib/formatters';
 import { computeRulerVerdict } from '../lib/rulerLogic';
 
@@ -45,10 +45,22 @@ export function ProjectorView({
   const runningCount = roundSessions.filter((s) => s.escape_status === 'running').length;
   const escapedCount = roundSessions.filter((s) => s.escape_status === 'escaped_real_world').length;
   const trappedCount = roundSessions.filter((s) => s.escape_status === 'trapped_upside_down').length;
-  const gateState = deriveGateStateFromRound(activeRound?.status);
+  const hasSessions = roundSessions.length > 0;
+  const allSessionsResolved =
+    hasSessions &&
+    roundSessions.every(
+      (s) =>
+        s.escape_status === 'escaped_real_world' ||
+        s.escape_status === 'trapped_upside_down'
+    );
+  const roundDisplayState = deriveRoundDisplayState(activeRound?.status, remainingSeconds, {
+    allResolved: allSessionsResolved,
+    hasParticipants: hasSessions,
+  });
+  const gateState = roundDisplayState.gateState;
   const ruler = computeRulerVerdict(roundSessions, gateState);
 
-  const isLive = activeRound?.status === 'live';
+  const isLive = roundDisplayState.isActive;
   const accentColor =
     tensionLevel > 0.72
       ? '#E71D36'
@@ -180,13 +192,7 @@ export function ProjectorView({
           <p className="font-mono text-sm tracking-[0.24em] text-[#94A3B8]">
             {activeRound?.title || 'Round 1'} ·{' '}
             <span style={{ color: accentColor }}>
-              {deriveGateStateFromRound(activeRound?.status) === 'open'
-                ? 'GATE OPEN'
-                : deriveGateStateFromRound(activeRound?.status) === 'paused'
-                  ? 'GATE FROZEN'
-                  : deriveGateStateFromRound(activeRound?.status) === 'closed'
-                    ? 'GATE CLOSED'
-                    : 'GATE SEALED'}
+              {roundDisplayState.projectorLabel}
             </span>
           </p>
           <div
@@ -228,7 +234,7 @@ export function ProjectorView({
           sessions={roundSessions}
           totalQuestions={totalQuestions}
           remainingRatio={remainingRatio}
-          isLive={Boolean(isLive || activeRound?.status === 'paused')}
+          isLive={Boolean(roundDisplayState.isActive || roundDisplayState.phase === 'paused')}
           gateState={gateState}
           packSurgeNonce={packSurgeNonce}
         />

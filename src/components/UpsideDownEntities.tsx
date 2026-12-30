@@ -4,10 +4,15 @@ import { VecnaAvatar, type VecnaMood } from './VecnaAvatar';
 
 export type GateVisualState = 'sealed' | 'cracking' | 'open' | 'paused' | 'closed';
 
-export function deriveGateStateFromRound(status: RoundStatus | undefined): GateVisualState {
+export function deriveGateStateFromRound(
+  status: RoundStatus | undefined,
+  remainingSeconds?: number
+): GateVisualState {
   switch (status) {
     case 'live':
-      return 'open';
+      return typeof remainingSeconds === 'number' && remainingSeconds <= 0
+        ? 'closed'
+        : 'open';
     case 'paused':
       return 'paused';
     case 'closed':
@@ -15,6 +20,86 @@ export function deriveGateStateFromRound(status: RoundStatus | undefined): GateV
     default:
       return 'sealed';
   }
+}
+
+export type RoundDisplayPhase = 'ready' | 'live' | 'paused' | 'ended' | 'completed';
+
+export interface RoundDisplayState {
+  phase: RoundDisplayPhase;
+  /** Human-readable status for Rest View, Floating Timer, and Admin headers */
+  label: string;
+  /** Compact uppercase label for Projector header */
+  projectorLabel: string;
+  /** True only while the timer is actively ticking and players are still playing */
+  isActive: boolean;
+  /** True once the round is over (closed, time expired, or every player resolved) */
+  isOver: boolean;
+  /** Derived gate visual state synchronized with timer expiry */
+  gateState: GateVisualState;
+}
+
+export function deriveRoundDisplayState(
+  status: RoundStatus | undefined,
+  remainingSeconds: number,
+  options?: { allResolved?: boolean; hasParticipants?: boolean }
+): RoundDisplayState {
+  const hasParticipants = Boolean(options?.hasParticipants);
+  const allResolved = hasParticipants && Boolean(options?.allResolved);
+
+  if (status === 'paused') {
+    return {
+      phase: 'paused',
+      label: 'Paused',
+      projectorLabel: 'GATE FROZEN',
+      isActive: false,
+      isOver: false,
+      gateState: 'paused',
+    };
+  }
+
+  const isExpired = status === 'live' && remainingSeconds <= 0;
+  const isClosed = status === 'closed';
+
+  if (isClosed || isExpired || (status === 'live' && allResolved)) {
+    if (allResolved) {
+      return {
+        phase: 'completed',
+        label: 'Round Completed',
+        projectorLabel: 'ROUND COMPLETED',
+        isActive: false,
+        isOver: true,
+        gateState: 'closed',
+      };
+    }
+    return {
+      phase: 'ended',
+      label: 'Round Ended',
+      projectorLabel: 'ROUND ENDED',
+      isActive: false,
+      isOver: true,
+      gateState: 'closed',
+    };
+  }
+
+  if (status === 'live') {
+    return {
+      phase: 'live',
+      label: 'Live',
+      projectorLabel: 'GATE OPEN',
+      isActive: true,
+      isOver: false,
+      gateState: 'open',
+    };
+  }
+
+  return {
+    phase: 'ready',
+    label: 'Ready',
+    projectorLabel: 'GATE SEALED',
+    isActive: false,
+    isOver: false,
+    gateState: 'sealed',
+  };
 }
 
 const GATE_COPY: Record<GateVisualState, { label: string; detail: string; accent: string }> = {

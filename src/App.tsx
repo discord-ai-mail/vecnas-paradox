@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PartyPopper, Snowflake, Sparkles, Sun, X } from 'lucide-react';
+import { PartyPopper, Snowflake, Sparkles, Sun } from 'lucide-react';
 import { AmbientCanvas } from './components/AmbientCanvas';
 import { ClockPreloader } from './components/ClockPreloader';
 import { FloatingSideTimer } from './components/FloatingSideTimer';
@@ -7,7 +7,6 @@ import { FrostDioramaOverlay } from './components/FrostDioramaOverlay';
 import { TopBar } from './components/TopBar';
 import { StaffAuthGate } from './components/StaffAuthGate';
 import {
-  PONGAL_SEASON_IDS,
   SEASON_CONFIGS,
   getAutoSeasonSequence,
   isPongalSeason,
@@ -88,9 +87,8 @@ export default function App() {
     return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
   });
   const [seasonSeqIdx, setSeasonSeqIdx] = useState(0);
-  const [pongalPreviewIdx, setPongalPreviewIdx] = useState<number | null>(null);
 
-  // Refresh calendar day automatically if the app stays open across midnight
+  // Refresh calendar day every second so 01-01-2027 00:00:00 flips to New Year accurately to the second
   useEffect(() => {
     const id = window.setInterval(() => {
       const d = new Date();
@@ -98,38 +96,18 @@ export default function App() {
       setCalendarDayKey((prev) => {
         if (prev !== key) {
           setSeasonSeqIdx(0);
+          setSeasonBurstSeq((s) => s + 1);
           return key;
         }
         return prev;
       });
-    }, 60_000);
+    }, 1000);
     return () => window.clearInterval(id);
   }, []);
 
   const seasonSequence = useMemo(() => getAutoSeasonSequence(new Date()), [calendarDayKey]);
   const autoSeasonId = seasonSequence[seasonSeqIdx % seasonSequence.length];
-  const activeSeasonId =
-    pongalPreviewIdx !== null ? PONGAL_SEASON_IDS[pongalPreviewIdx] : autoSeasonId;
-  const activeSeason = SEASON_CONFIGS[activeSeasonId];
-
-  const handleTogglePongalPreview = useCallback(() => {
-    setPongalPreviewIdx((prev) => (prev === null ? 0 : null));
-    setSeasonBurstSeq((s) => s + 1);
-  }, []);
-
-  const handleCyclePongalPreview = useCallback(() => {
-    setPongalPreviewIdx((prev) => (prev === null ? 0 : (prev + 1) % PONGAL_SEASON_IDS.length));
-    setSeasonBurstSeq((s) => s + 1);
-  }, []);
-
-  const handleSelectPongalPreview = useCallback((idx: number) => {
-    setPongalPreviewIdx(idx);
-    setSeasonBurstSeq((s) => s + 1);
-  }, []);
-
-  const handleExitPongalPreview = useCallback(() => {
-    setPongalPreviewIdx(null);
-  }, []);
+  const activeSeason = SEASON_CONFIGS[autoSeasonId];
 
   // After Jan 13 (Pongal days), automatically mix New Year 2027 and all 5 Tamil Pongal variants sequentially
   useEffect(() => {
@@ -140,12 +118,12 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [seasonSequence]);
 
-  // Trigger a celebratory pop burst whenever New Year 2027 enters during the dynamic sequential mix
+  // Sync ambient transition whenever New Year 2027 enters during the dynamic Jan 14-18 sequence
   useEffect(() => {
-    if (seasonSequence.length > 1 && activeSeasonId === 'new_year') {
+    if (seasonSequence.length > 1 && autoSeasonId === 'new_year') {
       setSeasonBurstSeq((s) => s + 1);
     }
-  }, [seasonSequence.length, activeSeasonId, seasonSeqIdx]);
+  }, [seasonSequence.length, autoSeasonId, seasonSeqIdx]);
 
   const broadcastRef = useRef<BroadcastChannel | null>(null);
   const lastTickSecRef = useRef<number>(-1);
@@ -1703,52 +1681,34 @@ export default function App() {
         !showPreloader &&
         view === 'admin' &&
         activeRound &&
-        (activeRound.status === 'live' || activeRound.status === 'paused') && (
-          <FloatingSideTimer
-            round={activeRound}
-            remainingSeconds={remainingSeconds}
-            remainingRatio={remainingRatio}
-            tensionLevel={tensionLevel}
-            onClick={() => navigate('projector')}
-          />
-        )}
+        (activeRound.status === 'live' ||
+          activeRound.status === 'paused' ||
+          activeRound.status === 'closed') && (() => {
+          const roundSess = state.sessions.filter((s) => s.round_id === activeRound.id);
+          const hasPart = roundSess.length > 0;
+          const allDone =
+            hasPart &&
+            roundSess.every(
+              (s) =>
+                s.escape_status === 'escaped_real_world' ||
+                s.escape_status === 'trapped_upside_down'
+            );
+          return (
+            <FloatingSideTimer
+              round={activeRound}
+              remainingSeconds={remainingSeconds}
+              remainingRatio={remainingRatio}
+              tensionLevel={tensionLevel}
+              allResolved={allDone}
+              hasParticipants={hasPart}
+              onClick={() => navigate('projector')}
+            />
+          );
+        })()}
 
-      {/* Subtle bottom-right Pongal Preview button + Rest Diorama quick trigger */}
+      {/* Bottom-right Rest View trigger (100% automatic seasonal theme — no manual season switcher) */}
       {!showFrostRest && !showPreloader && view !== 'arena' && (
         <div className="fixed bottom-4 right-4 z-30 flex items-center gap-2">
-          {pongalPreviewIdx === null ? (
-            <button
-              type="button"
-              onClick={handleTogglePongalPreview}
-              title="Preview Tamil Pongal themes"
-              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-[#FBBF24]/50 bg-[#071322]/85 px-3 font-mono text-[11px] font-medium text-[#FDE68A] shadow-[0_6px_20px_rgba(0,0,0,0.45)] backdrop-blur-md transition-all hover:scale-105 hover:border-[#FBBF24]/80 hover:bg-[#1a1207]/90"
-            >
-              <Sun className="h-3.5 w-3.5 text-[#FBBF24]" />
-              <span>Preview Pongal</span>
-            </button>
-          ) : (
-            <div className="inline-flex h-9 items-center gap-1 rounded-full border border-[#FBBF24]/60 bg-[#1a1207]/90 px-1.5 shadow-[0_6px_20px_rgba(0,0,0,0.5)] backdrop-blur-md">
-              <button
-                type="button"
-                onClick={handleCyclePongalPreview}
-                title="Switch to next Pongal day"
-                className="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-full px-2.5 font-mono text-[11px] font-medium text-[#FDE68A] transition-colors hover:bg-[#FBBF24]/20"
-              >
-                <Sun className="h-3.5 w-3.5" style={{ color: activeSeason.accent }} />
-                <span>{activeSeason.label}</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleExitPongalPreview}
-                title="Exit Pongal preview (back to Auto)"
-                aria-label="Exit Pongal preview"
-                className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[#FDE68A]/80 transition-colors hover:bg-white/10 hover:text-white"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          )}
-
           <button
             type="button"
             onClick={() => setShowFrostRest(true)}
@@ -1785,9 +1745,6 @@ export default function App() {
           tensionLevel={tensionLevel}
           showTimer={true}
           season={activeSeason}
-          pongalPreviewIdx={pongalPreviewIdx}
-          onSelectPongalPreview={handleSelectPongalPreview}
-          onExitPongalPreview={handleExitPongalPreview}
           onDismiss={() => setShowFrostRest(false)}
         />
       )}

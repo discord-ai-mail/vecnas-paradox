@@ -556,11 +556,14 @@ export function ParticipantArena({
               sessions={sessions.filter((s) => !activeRound || s.round_id === activeRound.id)}
               totalQuestions={roundQuestions.length}
               remainingRatio={remainingRatio}
-              isLive={Boolean(activeRound?.status === 'live' || activeRound?.status === 'paused')}
+              isLive={Boolean(
+                (activeRound?.status === 'live' && remainingSeconds > 0) ||
+                activeRound?.status === 'paused'
+              )}
               gateState={
                 activeRoundAccess.kind === 'scheduled_countdown'
                   ? 'cracking'
-                  : deriveGateStateFromRound(activeRound?.status)
+                  : deriveGateStateFromRound(activeRound?.status, remainingSeconds)
               }
               compact
             />
@@ -680,11 +683,11 @@ export function ParticipantArena({
           }
           totalQuestions={roundQuestions.length}
           remainingRatio={remainingRatio}
-          isLive={Boolean(isLive || isPaused)}
+          isLive={Boolean((isLive && remainingSeconds > 0) || isPaused)}
           gateState={
             activeRoundAccess.kind === 'scheduled_countdown'
               ? 'cracking'
-              : deriveGateStateFromRound(activeRound?.status)
+              : deriveGateStateFromRound(activeRound?.status, remainingSeconds)
           }
           compact
           highlightSessionId={mySession.id}

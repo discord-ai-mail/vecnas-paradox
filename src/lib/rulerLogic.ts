@@ -20,11 +20,14 @@ export interface RulerVerdict {
 }
 
 /**
- * Dynamic majority ruler rule:
- * - For N participants (example N = 10):
- *   - 6+ trapped (trapped > escaped) => Vecna rules
- *   - 5 trapped / 5 escaped (trapped === escaped) => Demodogs win
- *   - 4 or fewer trapped (escaped > trapped) => Submitted characters win
+ * Dynamic majority ruler rule (based strictly on total N participants):
+ * - Trapped/captured > N / 2  => Vecna rules
+ * - Trapped/captured === N / 2 => Demogorgon & Demodog win
+ * - Trapped/captured < N / 2  => Real World Win (participants win)
+ *
+ * While a round is still live, only players actually trapped count toward Vecna's captures
+ * so active runners aren't falsely marked as captured before time expires.
+ * Once the gate closes, every unsubmitted participant becomes permanently trapped.
  */
 export function computeRulerVerdict(
   sessions: ParticipantSession[],
@@ -54,24 +57,22 @@ export function computeRulerVerdict(
   const isClosed = gateState === 'closed';
   const trapped = isClosed ? total - escaped : trappedFinal;
   const activeUnresolved = Math.max(0, total - escaped - trapped);
-
-  // Projected/live unsubmitted count decides the live tide; final count locks when gate closes
-  // or when every single participant has either escaped or been permanently trapped.
-  const effectiveTrapped = isClosed ? total - escaped : total - escaped;
   const isFinal = isClosed || activeUnresolved === 0;
 
+  const half = total / 2;
   const isEven = total % 2 === 0;
-  const vecnaThreshold = Math.floor(total / 2) + 1;
-  const demodogTieAt = isEven ? total / 2 : null;
-  const charactersThreshold = Math.floor(total / 2) + 1;
+  const vecnaThreshold = Math.floor(half) + 1;
+  const demodogTieAt = isEven ? half : null;
+  const charactersThreshold = isEven ? half + 1 : Math.ceil(half);
 
-  if (effectiveTrapped > escaped) {
+  // 1) Vecna captured STRICT majority (> half of total participants)
+  if (trapped > half) {
     return {
       winner: 'vecna',
-      label: isFinal ? 'Vecna Rules the Rift' : 'Vecna Leads the Hunt',
+      label: isFinal ? 'Vecna Rules the Rift' : 'Vecna Majority',
       subtitle: isFinal
-        ? `${effectiveTrapped} of ${total} trapped — Mind Flayer claims majority`
-        : `${effectiveTrapped} still inside vs ${escaped} escaped`,
+        ? `${trapped} of ${total} captured — Mind Flayer claims majority`
+        : `${trapped} of ${total} captured · ${activeUnresolved} still racing`,
       accent: '#E71D36',
       total,
       escaped,
@@ -85,13 +86,14 @@ export function computeRulerVerdict(
     };
   }
 
-  if (effectiveTrapped === escaped) {
+  // 2) Exact half captured === N / 2 => Demogorgon & Demodog
+  if (trapped === half) {
     return {
       winner: 'demodog',
-      label: isFinal ? 'Demodog Pack Wins' : 'Demodog Deadlock',
+      label: 'Demogorgon & Demodog',
       subtitle: isFinal
-        ? `Exact split (${effectiveTrapped} trapped · ${escaped} escaped)`
-        : `Deadlocked at ${escaped}–${effectiveTrapped} — pack holds the line`,
+        ? `Exact split (${trapped} captured · ${escaped} escaped)`
+        : `${trapped} of ${total} captured — exact halfway clash`,
       accent: '#F59E0B',
       total,
       escaped,
@@ -105,12 +107,13 @@ export function computeRulerVerdict(
     };
   }
 
+  // 3) Less than half captured (< N / 2) => Real World Win
   return {
     winner: 'characters',
-    label: isFinal ? 'Survivors Win!' : 'Characters Breaking Free',
+    label: 'Real World Win',
     subtitle: isFinal
-      ? `${escaped} of ${total} submitted & escaped to the Real World`
-      : `${escaped} escaped vs ${effectiveTrapped} remaining inside`,
+      ? `${escaped} of ${total} escaped · ${trapped} captured`
+      : `${escaped} escaped · ${trapped} captured · ${activeUnresolved} racing`,
     accent: '#00F0FF',
     total,
     escaped,

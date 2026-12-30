@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { SEASON_CONFIGS, type SeasonConfig } from '../lib/seasonTheme';
+import { SEASON_CONFIGS, isPongalSeason, type SeasonConfig } from '../lib/seasonTheme';
 
 interface AmbientCanvasProps {
   tensionLevel: number; // 0.0 (calm) -> 1.0 (crimson storm)
@@ -138,10 +138,10 @@ export function AmbientCanvas({
       for (let i = 0; i < count; i++) {
         particlesRef.current.push({
           x: rand(width * 0.08, width * 0.92),
-          y: cur.id === 'pongal' ? height * rand(0.42, 0.88) : height * rand(0.05, 0.35),
-          r: cur.id === 'pongal' ? rand(2.8, 5) : rand(2, 4.2),
+          y: isPongalSeason(cur.id) ? height * rand(0.42, 0.88) : height * rand(0.05, 0.35),
+          r: isPongalSeason(cur.id) ? rand(2.8, 5) : rand(2, 4.2),
           vx: rand(-65, 65),
-          vy: cur.id === 'pongal' ? -rand(75, 180) : rand(45, 130),
+          vy: isPongalSeason(cur.id) ? -rand(75, 180) : rand(45, 130),
           alpha: 0.95,
           phase: rand(0, Math.PI * 2),
           rot: rand(0, Math.PI * 2),
@@ -447,7 +447,7 @@ export function AmbientCanvas({
           ctx.fillRect(-p.r, -p.r * 0.45, p.r * 2, p.r * 0.9);
           ctx.restore();
         } else {
-          p.vy += cur.id === 'pongal' ? 140 * dt : 55 * dt;
+          p.vy += isPongalSeason(cur.id) ? 140 * dt : 55 * dt;
           ctx.globalAlpha = fade * 0.92;
           ctx.fillStyle = p.color;
           ctx.beginPath();

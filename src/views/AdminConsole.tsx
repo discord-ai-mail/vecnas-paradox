@@ -34,6 +34,8 @@ import { fetchRegistryRoster, getEventClient } from '../lib/supabaseClients';
 import { formatClock, makeId } from '../lib/formatters';
 import { pickPreferredRound } from '../lib/eventStore';
 import { CharacterAvatar, deriveAvatarMood } from '../components/CharacterAvatar';
+import { ExitRiftTracker } from '../components/ExitRiftTracker';
+import { deriveGateStateFromRound } from '../components/UpsideDownEntities';
 import { SetupScriptsDrawer } from '../components/SetupScriptsDrawer';
 import { ResponseAnswerCard, ResponsesViewer } from '../components/ResponsesViewer';
 import { RoundSchedulePanel } from '../components/RoundSchedulePanel';
@@ -758,6 +760,16 @@ export function AdminConsole({
               )}
             </div>
           )}
+
+          {/* Dynamic Live Rift Capture Stage (same non-looping Vecna / Demodog / Mind Flayer flow as Projector & Lobby!) */}
+          <ExitRiftTracker
+            sessions={sessions.filter((s) => !activeRound || s.round_id === activeRound.id)}
+            totalQuestions={roundQuestions.length}
+            remainingRatio={remainingRatio}
+            isLive={Boolean(activeRound?.status === 'live' || activeRound?.status === 'paused')}
+            gateState={deriveGateStateFromRound(activeRound?.status)}
+            compact
+          />
 
           <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
             {groups.map((grp) => (

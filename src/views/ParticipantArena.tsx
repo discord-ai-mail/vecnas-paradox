@@ -550,6 +550,21 @@ export function ParticipantArena({
               </button>
             </div>
           </div>
+
+          <div className="mt-6 text-left">
+            <ExitRiftTracker
+              sessions={sessions.filter((s) => !activeRound || s.round_id === activeRound.id)}
+              totalQuestions={roundQuestions.length}
+              remainingRatio={remainingRatio}
+              isLive={Boolean(activeRound?.status === 'live' || activeRound?.status === 'paused')}
+              gateState={
+                activeRoundAccess.kind === 'scheduled_countdown'
+                  ? 'cracking'
+                  : deriveGateStateFromRound(activeRound?.status)
+              }
+              compact
+            />
+          </div>
         </main>
       );
     }
@@ -655,10 +670,14 @@ export function ParticipantArena({
         </div>
       </div>
 
-      {/* Compact Exit Rift Tracker HUD */}
+      {/* Dynamic Multi-Participant Exit Rift Tracker HUD (matches Projector, Admin & Rest View!) */}
       <div className="mb-8">
         <ExitRiftTracker
-          sessions={[mySession]}
+          sessions={
+            activeRound
+              ? sessions.filter((s) => s.round_id === activeRound.id)
+              : [mySession]
+          }
           totalQuestions={roundQuestions.length}
           remainingRatio={remainingRatio}
           isLive={Boolean(isLive || isPaused)}

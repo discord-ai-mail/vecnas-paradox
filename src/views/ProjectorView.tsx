@@ -271,15 +271,15 @@ export function ProjectorView({
               <>
                 <span aria-hidden="true" className="text-white/20">|</span>
                 <span>
-                  <strong className="text-[#E71D36]">{ruler.vecnaThreshold}+</strong> Trapped: Vecna
+                  <strong className="text-[#E71D36]">&gt;{ruler.total / 2}</strong> Trapped: Vecna
                 </span>
                 {ruler.demodogTieAt !== null && (
                   <span>
-                    <strong className="text-[#F59E0B]">{ruler.demodogTieAt}–{ruler.demodogTieAt}</strong>: Demodog
+                    <strong className="text-[#F59E0B]">{ruler.demodogTieAt}</strong> Trapped: Demogorgon &amp; Demodog
                   </span>
                 )}
                 <span>
-                  <strong className="text-[#00F0FF]">{ruler.charactersThreshold}+</strong> Escaped: Survivors
+                  <strong className="text-[#00F0FF]">&lt;{ruler.total / 2}</strong> Trapped: Real World Win
                 </span>
               </>
             )}

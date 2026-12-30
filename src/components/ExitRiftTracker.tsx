@@ -6,6 +6,7 @@ import { DemodogSprite, type DemodogState } from './DemodogSprite';
 import { VecnaAvatar, type VecnaMood } from './VecnaAvatar';
 import type { GateVisualState } from './UpsideDownEntities';
 import { computeRulerVerdict } from '../lib/rulerLogic';
+import { SEASON_CONFIGS, detectCurrentSeason } from '../lib/seasonTheme';
 
 interface ExitRiftTrackerProps {
   sessions: ParticipantSession[];
@@ -43,6 +44,10 @@ export function ExitRiftTracker({
   const trackRef = useRef<HTMLDivElement>(null);
   const prevAnsweredRef = useRef<Record<string, number>>({});
   const prevTrappedRef = useRef<Record<string, boolean>>({});
+  const deliveredToFlayerRef = useRef<Set<string>>(new Set());
+  const handoverQueueRef = useRef<string[]>([]);
+  const handoverTimerRef = useRef<number | null>(null);
+  const [handingOverId, setHandingOverId] = useState<string | null>(null);
   const [stormFlash, setStormFlash] = useState(false);
   const [vecnaLunge, setVecnaLunge] = useState(false);
   const [throwFlash, setThrowFlash] = useState(false);
@@ -113,28 +118,61 @@ export function ExitRiftTracker({
     }
   }, [sessions]);
 
-  // Trigger dramatic throw flash & storm whenever a participant becomes trapped (not submitted)
+  // Non-looping one-shot handover queue:
+  // When a participant becomes trapped (timeout / unsubmitted / gate closed), Vecna grabs & hands
+  // them ONCE to the Mind Flayer — they stay suspended there without looping while Vecna moves
+  // straight on to the next trapped player or remaining sprinting/critical runners.
   useEffect(() => {
-    let newlyTrapped = false;
+    const trappedNowIds = new Set<string>();
     for (const s of sessions) {
       const isNowTrapped =
         s.escape_status === 'trapped_upside_down' ||
         (effectiveGate === 'closed' && s.escape_status !== 'escaped_real_world');
-      if (prevTrappedRef.current[s.id] === false && isNowTrapped) {
-        newlyTrapped = true;
+      if (isNowTrapped) {
+        trappedNowIds.add(s.id);
+        const wasTrapped = prevTrappedRef.current[s.id];
+        // First time mounting already trapped -> place directly with Mind Flayer (no fake replay!)
+        if (wasTrapped === undefined) {
+          deliveredToFlayerRef.current.add(s.id);
+        } else if (wasTrapped === false && !deliveredToFlayerRef.current.has(s.id)) {
+          if (!handoverQueueRef.current.includes(s.id) && handingOverId !== s.id) {
+            handoverQueueRef.current.push(s.id);
+          }
+        }
+      } else {
+        deliveredToFlayerRef.current.delete(s.id);
+        handoverQueueRef.current = handoverQueueRef.current.filter((id) => id !== s.id);
       }
       prevTrappedRef.current[s.id] = isNowTrapped;
     }
-    if (newlyTrapped) {
+
+    // Clear stale IDs from sessions no longer present
+    for (const id of Array.from(deliveredToFlayerRef.current)) {
+      if (!trappedNowIds.has(id)) deliveredToFlayerRef.current.delete(id);
+    }
+
+    if (!handingOverId && handoverQueueRef.current.length > 0) {
+      const nextId = handoverQueueRef.current.shift()!;
+      setHandingOverId(nextId);
+      setVecnaLunge(true);
       setThrowFlash(true);
       setStormFlash(true);
-      const t = window.setTimeout(() => {
+      if (handoverTimerRef.current) window.clearTimeout(handoverTimerRef.current);
+      handoverTimerRef.current = window.setTimeout(() => {
+        deliveredToFlayerRef.current.add(nextId);
+        setHandingOverId((cur) => (cur === nextId ? null : cur));
+        setVecnaLunge(false);
         setThrowFlash(false);
         setStormFlash(false);
-      }, 950);
-      return () => window.clearTimeout(t);
+      }, 1150);
     }
-  }, [sessions, effectiveGate]);
+  }, [sessions, effectiveGate, handingOverId]);
+
+  useEffect(() => {
+    return () => {
+      if (handoverTimerRef.current) window.clearTimeout(handoverTimerRef.current);
+    };
+  }, []);
 
   const safeTotal = Math.max(1, totalQuestions);
   const vecnaLeftPct = Math.max(compact ? 7.5 : 6, Math.min(maxUpsideDownPct - 6, shadowProgress));
@@ -144,8 +182,9 @@ export function ExitRiftTracker({
   const runnerData = sessions.map((s, idx) => {
     const hasEscaped = s.escape_status === 'escaped_real_world';
     const isTrappedFinal = s.escape_status === 'trapped_upside_down';
-    const isHungOnFlayer =
-      !hasEscaped && (isTrappedFinal || effectiveGate === 'closed');
+    const isTrappedNow = !hasEscaped && (isTrappedFinal || effectiveGate === 'closed');
+    const isBeingHandedOver = isTrappedNow && handingOverId === s.id;
+    const isHungOnFlayer = isTrappedNow && !isBeingHandedOver;
 
     const ratio = hasEscaped
       ? 1
@@ -159,7 +198,7 @@ export function ExitRiftTracker({
     const baseGroundX = 24 + ratio * (maxUpsideDownPct - 24);
     const realWorldX = gateLeftPct + (compact ? 12.5 : 10.5);
 
-    // Deterministic hunt pressure so every participant's dedicated Demodog progresses naturally
+    // Deterministic hunt pressure driven strictly by real timer tension, progress & hesitation
     const staggerOffset = ((idx % 4) - 1.5) * 0.05;
     const rawPressure =
       tension * 1.12 -
@@ -180,8 +219,14 @@ export function ExitRiftTracker({
       dogState = 'retreating';
       dogLeftPct = Math.max(10, gateLeftPct - 11 - (idx % 3) * 3);
       charLeftPct = realWorldX;
+    } else if (isBeingHandedOver) {
+      // Active one-shot handover: Vecna is gripping and lifting this victim up to the Mind Flayer right now!
+      dogState = 'capturing';
+      isHeldByVecna = true;
+      dogLeftPct = Math.max(10, flayerLeftPct - 4);
+      charLeftPct = Math.max(14, flayerLeftPct);
     } else if (isHungOnFlayer) {
-      // Timer closed / trapped: Vecna delivered victim up to the Mind Flayer; dog guards below
+      // Delivered once to Mind Flayer — stays hung there (no looping!) while dogs guard or hunt remaining players
       dogState = 'guarding';
       dogLeftPct = Math.max(
         10,
@@ -192,7 +237,7 @@ export function ExitRiftTracker({
       dogState = 'released';
       dogLeftPct = Math.max(7, vecnaLeftPct + 5 + (idx % 3) * 2.5);
     } else if (pressure >= 0.78 || shadowProgress + 4 >= baseGroundX) {
-      // Handed over to Vecna — held in crimson vines until submit or close!
+      // Held in crimson vines until submit or close!
       dogState = 'guarding';
       isHeldByVecna = true;
       dogLeftPct = Math.min(maxUpsideDownPct - 5, vecnaLeftPct + 6 + (idx % 2) * 3);
@@ -201,16 +246,14 @@ export function ExitRiftTracker({
       // Demodog hauling captured character back toward Vecna
       dogState = 'hauling';
       isHauling = true;
-      const haulT = (pressure - 0.56) / 0.22; // 0 -> 1 back toward Vecna
+      const haulT = (pressure - 0.56) / 0.22;
       const targetX = vecnaLeftPct + (compact ? 11 : 10);
       charLeftPct = Math.max(targetX, baseGroundX - (baseGroundX - targetX) * haulT);
       dogLeftPct = Math.max(vecnaLeftPct + 5, charLeftPct - (compact ? 5.5 : 4.8));
     } else if (pressure >= 0.36) {
-      // Demodog catches/pounces onto the character on the ground
       dogState = 'capturing';
       dogLeftPct = Math.max(vecnaLeftPct + 4, baseGroundX - (compact ? 5 : 4.4));
     } else {
-      // Demodog bounding across ground from Vecna toward target participant
       dogState = 'chasing';
       const chaseT = Math.min(1, pressure / 0.36);
       dogLeftPct = Math.min(
@@ -232,6 +275,7 @@ export function ExitRiftTracker({
       isHauling,
       hasEscaped,
       isHungOnFlayer,
+      isBeingHandedOver,
       isGrabbed: isHeldByVecna,
       escapingNow: Boolean(escapeBursts[s.id]),
     };
@@ -240,19 +284,21 @@ export function ExitRiftTracker({
   const hungRunners = runnerData.filter((r) => r.isHungOnFlayer);
   const grabbedRunners = runnerData.filter((r) => r.isGrabbed);
   const haulingRunners = runnerData.filter((r) => r.isHauling);
+  const activeRunners = runnerData.filter((r) => !r.hasEscaped && !r.isHungOnFlayer && !r.isBeingHandedOver);
   const escapedCount = runnerData.filter((r) => r.hasEscaped).length;
-  const vecnaIsGrabbing = grabbedRunners.length > 0 || haulingRunners.length > 0 || vecnaLunge;
+  const vecnaIsGrabbing =
+    Boolean(handingOverId) || grabbedRunners.length > 0 || haulingRunners.length > 0 || vecnaLunge;
   const hasFlayerVictims = hungRunners.length > 0;
   const maxRunnerRatio = runnerData.reduce((m, r) => (r.hasEscaped ? m : Math.max(m, r.ratio)), 0);
 
   const vecnaMood: VecnaMood =
     vecnaIsGrabbing
       ? 'grabbing'
-      : hasFlayerVictims || isGateClosed
-        ? 'enraged'
-        : escapedCount > 0 && runnerData.every((r) => r.hasEscaped)
-          ? 'banished'
-          : tension >= 0.65
+      : ruler.winner === 'characters' && ruler.isFinal
+        ? 'banished'
+        : hasFlayerVictims && activeRunners.length === 0
+          ? 'enraged'
+          : tension >= 0.65 || activeRunners.some((r) => r.session.idle_hesitation)
             ? 'cursing'
             : 'stalking';
 
@@ -345,15 +391,19 @@ export function ExitRiftTracker({
     }, 680);
   };
 
-  const upsideDownHeaderText = hasFlayerVictims
-    ? `Mind Flayer holds ${hungRunners.length} — not submitted`
-    : grabbedRunners.length > 0
-      ? `Vecna holding ${grabbedRunners.length} — submit to break free!`
-      : haulingRunners.length > 0
-        ? `Demodogs hauling ${haulingRunners.length} to Vecna!`
-        : sessions.length > 0
-          ? `${sessions.length} Demodog${sessions.length === 1 ? '' : 's'} hunting`
-          : "Upside Down · Vecna's Shadow";
+  const upsideDownHeaderText = handingOverId
+    ? 'Vecna handing trapped player to Mind Flayer!'
+    : hasFlayerVictims && activeRunners.length > 0
+      ? `Mind Flayer holds ${hungRunners.length} · ${activeRunners.length} still hunted`
+      : hasFlayerVictims
+        ? `Mind Flayer holds ${hungRunners.length} — not submitted`
+        : grabbedRunners.length > 0
+          ? `Vecna holding ${grabbedRunners.length} — submit to break free!`
+          : haulingRunners.length > 0
+            ? `Demodogs hauling ${haulingRunners.length} to Vecna!`
+            : sessions.length > 0
+              ? `${sessions.length} Demodog${sessions.length === 1 ? '' : 's'} hunting`
+              : "Upside Down · Vecna's Shadow";
 
   let flayerIdx = 0;
 
@@ -366,7 +416,7 @@ export function ExitRiftTracker({
       {/* Header row clearly labeling BOTH worlds + Live Dynamic Ruler */}
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#94A3B8]">
         <span className="font-medium text-[#E71D36]">{upsideDownHeaderText}</span>
-        {sessions.length > 0 && !compact ? (
+        {sessions.length > 0 ? (
           <span
             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
               ruler.isFinal ? 'anim-ruler-crown' : ''
@@ -404,6 +454,42 @@ export function ExitRiftTracker({
           compact ? 'h-36' : 'h-72 md:h-80'
         }`}
       >
+        {/* VICTORY CRACKERS (Strictly ONLY when a team wins — silent world while focused/on edge/sprinting/critical!) */}
+        {ruler.isFinal && ruler.winner !== 'awaiting' && (() => {
+          const seasonCfg = SEASON_CONFIGS[detectCurrentSeason()];
+          const teamColors =
+            ruler.winner === 'vecna'
+              ? ['#E71D36', '#FF4D6D', '#FDE047', ...seasonCfg.particleColors]
+              : ruler.winner === 'demodog'
+                ? ['#F59E0B', '#FB923C', '#E71D36', ...seasonCfg.particleColors]
+                : ['#00F0FF', '#38BDF8', '#FDE047', ...seasonCfg.particleColors];
+          const burstPositions =
+            ruler.winner === 'characters'
+              ? [82, 88, 93, 85, 91, 87]
+              : [16, 28, 42, 54, 64, 34];
+          return (
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[29] overflow-hidden">
+              {burstPositions.map((bx, i) => {
+                const col = teamColors[i % teamColors.length];
+                return (
+                  <span
+                    key={`win-cracker-${i}`}
+                    className="anim-escape-burst absolute h-12 w-12 rounded-full border-2"
+                    style={{
+                      left: `${bx}%`,
+                      top: `${24 + (i % 3) * 18}%`,
+                      borderColor: col,
+                      boxShadow: `0 0 18px ${col}`,
+                      animationDelay: `${i * 0.24}s`,
+                      animationIterationCount: 'infinite',
+                    }}
+                  />
+                );
+              })}
+            </div>
+          );
+        })()}
+
         {/* LEFT WORLD: Upside Down Dimension (0% -> gateLeftPct) */}
         <div
           aria-hidden="true"

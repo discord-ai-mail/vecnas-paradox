@@ -1,12 +1,25 @@
-export type SeasonId = 'christmas' | 'new_year' | 'pongal' | 'hawkins';
-export type SeasonMode = 'auto' | SeasonId;
+export type PongalVariant = 'suriya' | 'maatu' | 'thiruvalluvar' | 'ulavar' | 'kaanum';
+
+export type SeasonId =
+  | 'christmas'
+  | 'new_year'
+  | 'suriya_pongal'
+  | 'maatu_pongal'
+  | 'thiruvalluvar_pongal'
+  | 'ulavar_thirunaal'
+  | 'kaanum_pongal'
+  | 'hawkins';
 
 export interface SeasonConfig {
   id: SeasonId;
   label: string;
+  tamilLabel?: string;
   greeting: string;
   shortGreeting: string;
+  actionLabel: string;
+  celebrateEmote: string;
   revealYear: string;
+  pongalVariant?: PongalVariant;
   bgGradient: string;
   dashboardGlow: string;
   rimShadow: string;
@@ -30,43 +43,74 @@ export interface SeasonConfig {
   hasYearReveal: boolean;
 }
 
-export const SEASON_IDS: SeasonId[] = ['christmas', 'new_year', 'pongal', 'hawkins'];
-const STORAGE_KEY = 'vecna_season_mode_v1';
+export const PONGAL_SEASON_IDS: SeasonId[] = [
+  'suriya_pongal',
+  'maatu_pongal',
+  'thiruvalluvar_pongal',
+  'ulavar_thirunaal',
+  'kaanum_pongal',
+];
 
+export function isPongalSeason(id: SeasonId): boolean {
+  return PONGAL_SEASON_IDS.includes(id);
+}
+
+/**
+ * Strictly automatic calendar-based seasonal detection.
+ * - Dec 15 – Dec 29: Christmas
+ * - Dec 30 – Dec 31 & Jan 1 – Jan 10: New Year 2027
+ * - Jan 14 – Jan 18: Authentic Tamil Pongal celebration days
+ *   (Suriya Pongal, Maatu Pongal, Thiruvalluvar Pongal, Ulavar Thirunaal, Kaanum Pongal)
+ * - Otherwise: Hawkins Night
+ */
 export function detectCurrentSeason(date: Date = new Date()): SeasonId {
   const month = date.getMonth() + 1; // 1-12
   const day = date.getDate(); // 1-31
 
   // Christmas season: Dec 15 - Dec 29
   if (month === 12 && day >= 15 && day <= 29) return 'christmas';
-  // New Year celebration: Dec 30 - Jan 6
-  if ((month === 12 && day >= 30) || (month === 1 && day <= 6)) return 'new_year';
-  // Pongal harvest festival: Jan 12 - Jan 18
-  if (month === 1 && day >= 12 && day <= 18) return 'pongal';
+
+  // New Year 2027 celebration: Dec 30 - Dec 31 and 01-01-2027 to 10-01-2027
+  if ((month === 12 && day >= 30) || (month === 1 && day <= 10)) return 'new_year';
+
+  // Authentic Tamil Pongal days starting Jan 14 (after the 13th)
+  if (month === 1 && day === 14) return 'suriya_pongal';
+  if (month === 1 && day === 15) return 'maatu_pongal';
+  if (month === 1 && day === 16) return 'thiruvalluvar_pongal';
+  if (month === 1 && day === 17) return 'ulavar_thirunaal';
+  if (month === 1 && day === 18) return 'kaanum_pongal';
 
   return 'hawkins';
 }
 
-export function loadSeasonMode(): SeasonMode {
-  if (typeof window === 'undefined') return 'auto';
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw === 'auto' || raw === 'christmas' || raw === 'new_year' || raw === 'pongal' || raw === 'hawkins') {
-      return raw;
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return 'auto';
-}
+/**
+ * Returns the automatic seasonal sequence for the given date.
+ * - After Jan 13 (Jan 14 – Jan 18): starts on today's exact Tamil Pongal day and
+ *   automatically mixes New Year 2027 sequentially alongside all 5 Pongal celebrations.
+ * - On all other dates: returns the single automatic season for that date.
+ */
+export function getAutoSeasonSequence(date: Date = new Date()): SeasonId[] {
+  const todaySeason = detectCurrentSeason(date);
 
-export function saveSeasonMode(mode: SeasonMode): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, mode);
-  } catch {
-    // ignore storage errors
+  if (isPongalSeason(todaySeason)) {
+    const startIdx = PONGAL_SEASON_IDS.indexOf(todaySeason);
+    const rotated = [
+      ...PONGAL_SEASON_IDS.slice(startIdx),
+      ...PONGAL_SEASON_IDS.slice(0, startIdx),
+    ];
+    // Dynamically mix New Year 2027 sequentially alongside the 5 Tamil Pongal days
+    return [
+      rotated[0],
+      'new_year',
+      rotated[1],
+      rotated[2],
+      'new_year',
+      rotated[3],
+      rotated[4],
+    ];
   }
+
+  return [todaySeason];
 }
 
 export const SEASON_CONFIGS: Record<SeasonId, SeasonConfig> = {
@@ -75,6 +119,8 @@ export const SEASON_CONFIGS: Record<SeasonId, SeasonConfig> = {
     label: 'Christmas',
     greeting: 'Merry Christmas',
     shortGreeting: 'Winter Frost',
+    actionLabel: 'Snow Flurry',
+    celebrateEmote: 'Merry Christmas!',
     revealYear: '2027',
     bgGradient:
       'radial-gradient(ellipse at 36% 24%, rgba(28, 66, 106, 0.76) 0%, rgba(9, 24, 44, 0.9) 54%, rgba(4, 10, 18, 0.97) 100%)',
@@ -103,16 +149,18 @@ export const SEASON_CONFIGS: Record<SeasonId, SeasonConfig> = {
   },
   new_year: {
     id: 'new_year',
-    label: 'New Year',
+    label: 'New Year 2027',
     greeting: 'Happy New Year 2027',
-    shortGreeting: '2027 Eve',
+    shortGreeting: '2027 Reveal',
+    actionLabel: 'Launch 2027',
+    celebrateEmote: 'Happy New Year 2027!',
     revealYear: '2027',
     bgGradient:
-      'radial-gradient(ellipse at 40% 22%, rgba(49, 46, 129, 0.7) 0%, rgba(15, 23, 42, 0.91) 56%, rgba(4, 6, 14, 0.97) 100%)',
+      'radial-gradient(ellipse at 40% 22%, rgba(49, 46, 129, 0.72) 0%, rgba(15, 23, 42, 0.91) 56%, rgba(4, 6, 14, 0.97) 100%)',
     dashboardGlow:
-      'radial-gradient(ellipse at 50% 0%, rgba(253, 224, 71, 0.16) 0%, rgba(99, 102, 241, 0.12) 40%, rgba(4, 6, 14, 0) 74%)',
+      'radial-gradient(ellipse at 50% 0%, rgba(253, 224, 71, 0.18) 0%, rgba(99, 102, 241, 0.12) 40%, rgba(4, 6, 14, 0) 74%)',
     rimShadow:
-      'inset 0 0 115px rgba(251, 191, 36, 0.24), inset 0 0 32px rgba(125, 211, 252, 0.3)',
+      'inset 0 0 115px rgba(251, 191, 36, 0.26), inset 0 0 32px rgba(125, 211, 252, 0.3)',
     accent: '#FDE047',
     secondary: '#38BDF8',
     buntingColors: ['#FDE047', '#38BDF8', '#FB7185', '#C084FC'],
@@ -132,29 +180,173 @@ export const SEASON_CONFIGS: Record<SeasonId, SeasonConfig> = {
     hasThoranam: false,
     hasYearReveal: true,
   },
-  pongal: {
-    id: 'pongal',
-    label: 'Pongal',
-    greeting: 'Happy Pongal',
+  suriya_pongal: {
+    id: 'suriya_pongal',
+    label: 'Suriya Pongal',
+    tamilLabel: 'சூரிய பொங்கல்',
+    greeting: 'Happy Suriya Pongal',
     shortGreeting: 'Pongalo Pongal',
+    actionLabel: 'Boil Pongal',
+    celebrateEmote: 'Pongalo Pongal!',
     revealYear: '2027',
+    pongalVariant: 'suriya',
     bgGradient:
-      'radial-gradient(ellipse at 34% 28%, rgba(194, 88, 12, 0.6) 0%, rgba(67, 20, 7, 0.85) 55%, rgba(18, 9, 10, 0.96) 100%)',
+      'radial-gradient(ellipse at 34% 28%, rgba(217, 119, 6, 0.62) 0%, rgba(120, 53, 15, 0.85) 54%, rgba(20, 10, 8, 0.96) 100%)',
     dashboardGlow:
-      'radial-gradient(ellipse at 50% 0%, rgba(251, 191, 36, 0.18) 0%, rgba(234, 88, 12, 0.09) 38%, rgba(18, 9, 10, 0) 74%)',
+      'radial-gradient(ellipse at 50% 0%, rgba(253, 224, 71, 0.2) 0%, rgba(234, 88, 12, 0.1) 38%, rgba(18, 9, 10, 0) 74%)',
     rimShadow:
-      'inset 0 0 115px rgba(251, 191, 36, 0.3), inset 0 0 28px rgba(253, 224, 71, 0.36)',
+      'inset 0 0 115px rgba(251, 191, 36, 0.32), inset 0 0 28px rgba(253, 224, 71, 0.38)',
     accent: '#FBBF24',
     secondary: '#4ADE80',
     buntingColors: ['#4ADE80', '#FBBF24', '#FB923C', '#F43F5E'],
-    mtnLeftTop: 'rgba(253,224,71,0.36)',
-    mtnLeftBottom: 'rgba(120,53,15,0.72)',
+    mtnLeftTop: 'rgba(253,224,71,0.38)',
+    mtnLeftBottom: 'rgba(120,53,15,0.74)',
     mtnRightTop: 'rgba(69,26,3,0.82)',
     mtnRightBottom: 'rgba(28,12,8,0.96)',
-    groundTop: 'rgba(254,243,199,0.38)',
+    groundTop: 'rgba(254,243,199,0.4)',
     groundBevel: '#FBBF24',
     particleKind: 'petals',
-    particleColors: ['#FBBF24', '#FB923C', '#FDE047', '#4ADE80', '#F43F5E'],
+    particleColors: ['#FDE047', '#FBBF24', '#FB923C', '#4ADE80', '#F43F5E'],
+    hasFrostWeb: false,
+    hasFireworks: false,
+    hasPongalPot: true,
+    hasFairyLights: false,
+    hasChristmasTree: false,
+    hasThoranam: true,
+    hasYearReveal: false,
+  },
+  maatu_pongal: {
+    id: 'maatu_pongal',
+    label: 'Maatu Pongal',
+    tamilLabel: 'மாட்டுப் பொங்கல்',
+    greeting: 'Happy Maatu Pongal',
+    shortGreeting: 'Sacred Bull Day',
+    actionLabel: 'Ring Bull Bells',
+    celebrateEmote: 'Maatu Pongal Vazhthukkal!',
+    revealYear: '2027',
+    pongalVariant: 'maatu',
+    bgGradient:
+      'radial-gradient(ellipse at 34% 26%, rgba(190, 52, 42, 0.62) 0%, rgba(124, 45, 18, 0.85) 54%, rgba(20, 8, 10, 0.96) 100%)',
+    dashboardGlow:
+      'radial-gradient(ellipse at 50% 0%, rgba(251, 146, 60, 0.2) 0%, rgba(225, 29, 72, 0.09) 38%, rgba(20, 8, 10, 0) 74%)',
+    rimShadow:
+      'inset 0 0 115px rgba(251, 146, 60, 0.3), inset 0 0 28px rgba(253, 224, 71, 0.34)',
+    accent: '#FB923C',
+    secondary: '#FDE047',
+    buntingColors: ['#F43F5E', '#FDE047', '#FB923C', '#4ADE80'],
+    mtnLeftTop: 'rgba(251,146,60,0.36)',
+    mtnLeftBottom: 'rgba(124,45,18,0.78)',
+    mtnRightTop: 'rgba(76,20,14,0.86)',
+    mtnRightBottom: 'rgba(26,10,8,0.96)',
+    groundTop: 'rgba(254,215,170,0.36)',
+    groundBevel: '#FB923C',
+    particleKind: 'petals',
+    particleColors: ['#FB923C', '#F43F5E', '#FDE047', '#FBBF24', '#FFF7ED'],
+    hasFrostWeb: false,
+    hasFireworks: false,
+    hasPongalPot: true,
+    hasFairyLights: false,
+    hasChristmasTree: false,
+    hasThoranam: true,
+    hasYearReveal: false,
+  },
+  thiruvalluvar_pongal: {
+    id: 'thiruvalluvar_pongal',
+    label: 'Thiruvalluvar Pongal',
+    tamilLabel: 'திருவள்ளுவர் தினம்',
+    greeting: 'Thiruvalluvar Day',
+    shortGreeting: 'Thirukkural Glow',
+    actionLabel: 'Light Lamp',
+    celebrateEmote: 'Thirukkural Wisdom!',
+    revealYear: '2027',
+    pongalVariant: 'thiruvalluvar',
+    bgGradient:
+      'radial-gradient(ellipse at 36% 24%, rgba(180, 114, 24, 0.58) 0%, rgba(69, 39, 14, 0.88) 56%, rgba(16, 11, 8, 0.97) 100%)',
+    dashboardGlow:
+      'radial-gradient(ellipse at 50% 0%, rgba(254, 243, 199, 0.18) 0%, rgba(217, 119, 6, 0.1) 40%, rgba(16, 11, 8, 0) 74%)',
+    rimShadow:
+      'inset 0 0 115px rgba(252, 211, 77, 0.28), inset 0 0 28px rgba(254, 243, 199, 0.34)',
+    accent: '#FCD34D',
+    secondary: '#FEF3C7',
+    buntingColors: ['#FCD34D', '#FEF3C7', '#F59E0B', '#FB923C'],
+    mtnLeftTop: 'rgba(254,243,199,0.3)',
+    mtnLeftBottom: 'rgba(92,51,18,0.8)',
+    mtnRightTop: 'rgba(56,31,12,0.88)',
+    mtnRightBottom: 'rgba(20,12,7,0.97)',
+    groundTop: 'rgba(254,243,199,0.34)',
+    groundBevel: '#FCD34D',
+    particleKind: 'petals',
+    particleColors: ['#FEF3C7', '#FCD34D', '#F59E0B', '#FBBF24', '#FDE68A'],
+    hasFrostWeb: false,
+    hasFireworks: false,
+    hasPongalPot: true,
+    hasFairyLights: false,
+    hasChristmasTree: false,
+    hasThoranam: true,
+    hasYearReveal: false,
+  },
+  ulavar_thirunaal: {
+    id: 'ulavar_thirunaal',
+    label: 'Ulavar Thirunaal',
+    tamilLabel: 'உழவர் திருநாள்',
+    greeting: 'Happy Ulavar Thirunaal',
+    shortGreeting: 'Farmers’ Harvest',
+    actionLabel: 'Harvest Blessings',
+    celebrateEmote: 'Ulavar Thirunaal Vazhthukkal!',
+    revealYear: '2027',
+    pongalVariant: 'ulavar',
+    bgGradient:
+      'radial-gradient(ellipse at 34% 26%, rgba(22, 128, 72, 0.6) 0%, rgba(20, 83, 45, 0.84) 52%, rgba(12, 20, 12, 0.96) 100%)',
+    dashboardGlow:
+      'radial-gradient(ellipse at 50% 0%, rgba(74, 222, 128, 0.16) 0%, rgba(251, 191, 36, 0.12) 40%, rgba(12, 20, 12, 0) 74%)',
+    rimShadow:
+      'inset 0 0 115px rgba(74, 222, 128, 0.24), inset 0 0 28px rgba(251, 191, 36, 0.34)',
+    accent: '#4ADE80',
+    secondary: '#FDE047',
+    buntingColors: ['#4ADE80', '#FDE047', '#FBBF24', '#86EFAC'],
+    mtnLeftTop: 'rgba(134,239,172,0.34)',
+    mtnLeftBottom: 'rgba(20,83,45,0.78)',
+    mtnRightTop: 'rgba(16,60,34,0.86)',
+    mtnRightBottom: 'rgba(10,24,14,0.96)',
+    groundTop: 'rgba(220,252,231,0.34)',
+    groundBevel: '#4ADE80',
+    particleKind: 'petals',
+    particleColors: ['#4ADE80', '#FDE047', '#FBBF24', '#86EFAC', '#FEF08A'],
+    hasFrostWeb: false,
+    hasFireworks: false,
+    hasPongalPot: true,
+    hasFairyLights: false,
+    hasChristmasTree: false,
+    hasThoranam: true,
+    hasYearReveal: false,
+  },
+  kaanum_pongal: {
+    id: 'kaanum_pongal',
+    label: 'Kaanum Pongal',
+    tamilLabel: 'காணும் பொங்கல்',
+    greeting: 'Happy Kaanum Pongal',
+    shortGreeting: 'Festive Reunion',
+    actionLabel: 'Light Lanterns',
+    celebrateEmote: 'Kaanum Pongal Joy!',
+    revealYear: '2027',
+    pongalVariant: 'kaanum',
+    bgGradient:
+      'radial-gradient(ellipse at 36% 24%, rgba(217, 70, 92, 0.56) 0%, rgba(124, 45, 58, 0.82) 54%, rgba(22, 10, 14, 0.96) 100%)',
+    dashboardGlow:
+      'radial-gradient(ellipse at 50% 0%, rgba(251, 113, 133, 0.18) 0%, rgba(251, 191, 36, 0.12) 40%, rgba(22, 10, 14, 0) 74%)',
+    rimShadow:
+      'inset 0 0 115px rgba(251, 113, 133, 0.26), inset 0 0 28px rgba(253, 224, 71, 0.34)',
+    accent: '#FB7185',
+    secondary: '#FDE047',
+    buntingColors: ['#FB7185', '#FDE047', '#FB923C', '#4ADE80'],
+    mtnLeftTop: 'rgba(253,164,175,0.34)',
+    mtnLeftBottom: 'rgba(136,19,55,0.74)',
+    mtnRightTop: 'rgba(76,18,34,0.84)',
+    mtnRightBottom: 'rgba(24,10,16,0.96)',
+    groundTop: 'rgba(255,228,230,0.36)',
+    groundBevel: '#FB7185',
+    particleKind: 'petals',
+    particleColors: ['#FB7185', '#FDE047', '#FB923C', '#F472B6', '#FBBF24'],
     hasFrostWeb: false,
     hasFireworks: false,
     hasPongalPot: true,
@@ -168,6 +360,8 @@ export const SEASON_CONFIGS: Record<SeasonId, SeasonConfig> = {
     label: 'Hawkins',
     greeting: 'Hawkins Night',
     shortGreeting: 'Hawkins',
+    actionLabel: 'Spark',
+    celebrateEmote: 'Hawkins Forever!',
     revealYear: '2027',
     bgGradient:
       'radial-gradient(ellipse at 36% 24%, rgba(15, 38, 62, 0.72) 0%, rgba(10, 16, 26, 0.92) 56%, rgba(5, 5, 8, 0.97) 100%)',

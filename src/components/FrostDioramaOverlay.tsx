@@ -1,1209 +1,1214 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { ArrowLeft, PartyPopper, Snowflake, Sun } from 'lucide-react';
-import type { CharacterId, EventRound } from '../types/event';
-import { CharacterAvatar } from './CharacterAvatar';
-import { DemodogSprite, type DemodogState } from './DemodogSprite';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Crown, X } from 'lucide-react';
 import {
-  BillyVinyl,
-  BrennerVinyl,
-  DemogorgonVinyl,
-  JoyceVinyl,
-  WheelerFamilyVinyl,
-} from './ExtraVinylCast';
+  ALL_CHARACTERS,
+  CHARACTER_META,
+  type AvatarMood,
+  type CharacterId,
+  type EventRound,
+  type IncidentEvent,
+  type ParticipantSession,
+} from '../types/event';
+import { CharacterAvatar, deriveAvatarMood } from './CharacterAvatar';
+import { DemodogSprite, type DemodogState } from './DemodogSprite';
+import { DemogorgonVinyl } from './ExtraVinylCast';
 import { FloatingSideTimer } from './FloatingSideTimer';
 import {
+  LivingStageCanvas,
+  type LiveActorVisual,
+  type LivingStageHandle,
+  type WallDramaVisual,
+} from './LivingStageCanvas';
+import { deriveGateStateFromRound } from './UpsideDownEntities';
+import { computeRulerVerdict } from '../lib/rulerLogic';
+import { SEASON_CHAPTERS } from '../lib/livingScene';
+import {
+  PONGAL_SEASON_IDS,
   SEASON_CONFIGS,
-  SEASON_IDS,
   detectCurrentSeason,
-  type SeasonId,
-  type SeasonMode,
+  type SeasonConfig,
 } from '../lib/seasonTheme';
 
 interface FrostDioramaOverlayProps {
   activeRound?: EventRound;
+  sessions?: ParticipantSession[];
+  totalQuestions?: number;
+  incidents?: IncidentEvent[];
   remainingSeconds: number;
   remainingRatio: number;
   tensionLevel: number;
   showTimer?: boolean;
-  seasonMode?: SeasonMode;
-  onSeasonModeChange?: (mode: SeasonMode) => void;
+  season?: SeasonConfig;
+  pongalPreviewIdx?: number | null;
+  onSelectPongalPreview?: (idx: number) => void;
+  onExitPongalPreview?: () => void;
   onDismiss: () => void;
 }
 
-interface Particle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  r: number;
-  rot: number;
-  vrot: number;
-  life: number;
-  maxLife: number;
-  kind: 'ambient' | 'spark' | 'steam' | 'ember' | 'ripple' | 'fw' | 'pop';
-  color: string;
-}
+const MOOD_ORDER: AvatarMood[] = [
+  'calm_focus',
+  'alert_sweat',
+  'panic_sprint',
+  'cursed_critical',
+  'escaped_joy',
+  'trapped_void',
+];
 
-interface EmoteBubble {
-  id: number;
-  xPct: number;
-  yPx: number;
-  text: string;
-  accent: string;
-  expiresAt: number;
-}
-
-interface HeroActorState {
-  id: CharacterId;
-  mood: 'calm_focus' | 'escaped_joy' | 'alert_sweat';
-  size: number;
-  xPct: number;
-  facing: 'left' | 'right';
-  minX: number;
-  maxX: number;
-  durationMs: number;
-  yOffset: number;
-  activity: 'walk' | 'hop' | 'wave';
-}
-
-const CAST_QUOTES: Record<SeasonId, Record<string, string>> = {
-  christmas: {
-    Mike: 'Snowball incoming!',
-    Eleven: 'Frosty Eggos!',
-    Dustin: 'Merry Christmas!',
-    Max: 'Racing through the snow!',
-    Lucas: 'Gotcha!',
-    Steve: 'Hot cocoa duty!',
-    Eddie: 'Jingle metal!',
-    Hopper: 'Watch the ice.',
-    Brenner: 'Snowfall anomaly.',
-    Joyce: 'Lights look magical!',
-    Billy: 'Cool jacket weather.',
-    Wheelers: 'Cocoa by the tree!',
-    Demogorgon: 'Brrr… SKREE!',
-    Demodog: 'CHOMP!',
-  },
-  new_year: {
-    Mike: 'Happy 2027!',
-    Eleven: 'Look at the sky!',
-    Dustin: 'Light the crackers!',
-    Max: 'Best year ever!',
-    Lucas: '3… 2… 1… BOOM!',
-    Steve: 'Poppetti time!',
-    Eddie: '2027 rocks!',
-    Hopper: 'To a safe year.',
-    Brenner: '2027 begins.',
-    Joyce: 'So bright!',
-    Billy: 'Nice fireworks.',
-    Wheelers: 'Happy New Year!',
-    Demogorgon: 'Too loud!',
-    Demodog: 'BARK!',
-  },
-  pongal: {
-    Mike: 'Happy Pongal!',
-    Eleven: 'Sweet pongal!',
-    Dustin: 'Pongalo Pongal!',
-    Max: 'Love the kolam!',
-    Lucas: 'Sugarcane feast!',
-    Steve: 'Watch the pot boil!',
-    Eddie: 'Golden vibes!',
-    Hopper: 'Good harvest.',
-    Brenner: 'Heat rising.',
-    Joyce: 'Warm sunrise!',
-    Billy: 'Fresh morning.',
-    Wheelers: 'Pongalo Pongal!',
-    Demogorgon: 'Too sunny!',
-    Demodog: 'SNIFF!',
-  },
-  hawkins: {
-    Mike: 'Friends don’t lie!',
-    Eleven: 'Eggos?',
-    Dustin: 'Over & out!',
-    Max: 'Running up that hill!',
-    Lucas: 'Bullseye!',
-    Steve: 'Babysitter duty!',
-    Eddie: 'Natural 20!',
-    Hopper: 'Door open 3 inches.',
-    Brenner: 'Subject ready.',
-    Joyce: 'Follow the lights!',
-    Billy: 'Nice ride.',
-    Wheelers: 'Dinner at six!',
-    Demogorgon: 'SKREEE!',
-    Demodog: 'SNAP!',
-  },
+const MOOD_LABEL: Record<AvatarMood, string> = {
+  calm_focus: 'Focused',
+  alert_sweat: 'On edge',
+  panic_sprint: 'Sprinting',
+  cursed_critical: 'Critical',
+  escaped_joy: 'Escaped',
+  trapped_void: 'Trapped',
 };
 
-function rand(min: number, max: number): number {
-  return min + Math.random() * (max - min);
+const MOOD_COLOR: Record<AvatarMood, string> = {
+  calm_focus: '#38BDF8',
+  alert_sweat: '#F59E0B',
+  panic_sprint: '#FB923C',
+  cursed_critical: '#E71D36',
+  escaped_joy: '#00F0FF',
+  trapped_void: '#FB7185',
+};
+
+interface StagePlayerActor {
+  key: string;
+  sessionId?: string;
+  participantName: string;
+  character: CharacterId;
+  mood: AvatarMood;
+  answeredCount: number;
+  isLiveSession: boolean;
+  baseXPct: number;
+  laneBottomPx: number;
+  scale: number;
+  facing: 1 | -1;
+}
+
+/** Map every live mood to a distinct spatial zone on stage so player results read instantly */
+function computeStageSlot(
+  mood: AvatarMood,
+  indexInMood: number,
+  totalInMood: number,
+  progressRatio: number
+): { xPct: number; laneBottomPx: number; scale: number; facing: 1 | -1 } {
+  const spread = totalInMood > 1 ? indexInMood / (totalInMood - 1) : 0.5;
+  const depthOffset = (indexInMood % 3) * 14;
+  if (mood === 'escaped_joy') {
+    return {
+      xPct: 10 + spread * 19,
+      laneBottomPx: 42 + depthOffset,
+      scale: 1.0 - (indexInMood % 3) * 0.05,
+      facing: 1,
+    };
+  }
+  if (mood === 'calm_focus') {
+    return {
+      xPct: 24 + spread * 20,
+      laneBottomPx: 46 + depthOffset,
+      scale: 0.98 - (indexInMood % 3) * 0.04,
+      facing: 1,
+    };
+  }
+  if (mood === 'alert_sweat') {
+    return {
+      xPct: 40 + spread * 16,
+      laneBottomPx: 40 + depthOffset,
+      scale: 1.0 - (indexInMood % 3) * 0.04,
+      facing: indexInMood % 2 === 0 ? 1 : -1,
+    };
+  }
+  if (mood === 'panic_sprint') {
+    // Further answered progress sprints closer toward the safe left side!
+    const anchor = 56 - Math.min(28, progressRatio * 28);
+    return {
+      xPct: Math.max(18, Math.min(62, anchor + (spread - 0.5) * 12)),
+      laneBottomPx: 36 + depthOffset,
+      scale: 1.02 - (indexInMood % 3) * 0.04,
+      facing: -1,
+    };
+  }
+  if (mood === 'cursed_critical') {
+    return {
+      xPct: 58 + spread * 11,
+      laneBottomPx: 48 + depthOffset,
+      scale: 1.0 - (indexInMood % 3) * 0.04,
+      facing: -1,
+    };
+  }
+  // trapped_void -> inside Upside Down right zone (76%..93%)
+  return {
+    xPct: 77 + spread * 15,
+    laneBottomPx: 66 + depthOffset,
+    scale: 0.94 - (indexInMood % 3) * 0.05,
+    facing: -1,
+  };
 }
 
 /**
- * Interactive seasonal Real World vs Upside Down vinyl diorama rest screen.
- * Every character roams, bounces, glides, and plays organically across the scene
- * alongside interactive Christmas tree/snowball play, New Year 2027 sky-burst crackers
- * & poppetti, and Pongal sunrise/sugarcane/kolam/boiling clay pot.
+ * Living seasonal Rest View synchronized directly to real participant results,
+ * Projector status counts, Majority Ruler Verdict, and the live timer.
+ * Every chosen character physically acts out its player's real status:
+ * Focused, On edge, Sprinting, Critical, Escaped, or Trapped.
  */
 export function FrostDioramaOverlay({
   activeRound,
+  sessions = [],
+  totalQuestions = 0,
+  incidents = [],
   remainingSeconds,
   remainingRatio,
   tensionLevel,
   showTimer = false,
-  seasonMode: controlledMode,
-  onSeasonModeChange,
+  season: controlledSeason,
+  pongalPreviewIdx = null,
+  onSelectPongalPreview,
+  onExitPongalPreview,
   onDismiss,
 }: FrostDioramaOverlayProps) {
-  const autoSeason = detectCurrentSeason();
-  const [internalMode, setInternalMode] = useState<SeasonMode>('auto');
-  const seasonMode = controlledMode ?? internalMode;
-  const setSeasonMode = onSeasonModeChange ?? setInternalMode;
+  const season = controlledSeason ?? SEASON_CONFIGS[detectCurrentSeason()];
+  const chapters = SEASON_CHAPTERS[season.id] ?? SEASON_CHAPTERS.hawkins;
 
-  const activeSeasonId: SeasonId = seasonMode === 'auto' ? autoSeason : seasonMode;
-  const season = SEASON_CONFIGS[activeSeasonId];
+  const stageRef = useRef<LivingStageHandle | null>(null);
+  const liveActorsRef = useRef<LiveActorVisual[]>([]);
+  const wallDramaRef = useRef<WallDramaVisual | null>(null);
+  const actorDomRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const dogDomRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const [dogSpriteStates, setDogSpriteStates] = useState<DemodogState[]>(['guarding']);
 
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const particlesRef = useRef<Particle[]>([]);
-  const pointerRef = useRef({ nx: 0, ny: 0, active: false });
-  const emoteSeqRef = useRef(1);
-  const seasonRef = useRef(season);
-  seasonRef.current = season;
+  const [chapterIndex, setChapterIndex] = useState(0);
+  const [chapterProgress, setChapterProgress] = useState(0);
+  const chapterStartRef = useRef(performance.now());
 
-  const [emotes, setEmotes] = useState<EmoteBubble[]>([]);
-  const [jumpingId, setJumpingId] = useState<string | null>(null);
-  const [dogState, setDogState] = useState<DemodogState>('chasing');
-  const [dogPosPct, setDogPosPct] = useState(86);
-  const [dogFacing, setDogFacing] = useState<'left' | 'right'>('left');
-  const [pongalBoil, setPongalBoil] = useState(false);
-  const [yearRevealKey, setYearRevealKey] = useState(1);
+  const [selectedActorKey, setSelectedActorKey] = useState<string | null>(null);
+  // Only used when 0 live participants have joined yet so user can preview moods interactively
+  const [previewMoodByChar, setPreviewMoodByChar] = useState<Partial<Record<CharacterId, AvatarMood>>>({});
 
-  // Actively moving playing-round vinyl cast!
-  const [heroes, setHeroes] = useState<HeroActorState[]>([
-    { id: 'Hopper', mood: 'calm_focus', size: 40, xPct: 21, facing: 'right', minX: 16, maxX: 29, durationMs: 3600, yOffset: 0, activity: 'walk' },
-    { id: 'Mike', mood: 'calm_focus', size: 39, xPct: 30, facing: 'right', minX: 22, maxX: 43, durationMs: 2800, yOffset: 2, activity: 'walk' },
-    { id: 'Eleven', mood: 'escaped_joy', size: 39, xPct: 36, facing: 'right', minX: 25, maxX: 49, durationMs: 3000, yOffset: 0, activity: 'hop' },
-    { id: 'Dustin', mood: 'escaped_joy', size: 39, xPct: 43, facing: 'right', minX: 36, maxX: 50, durationMs: 2600, yOffset: 0, activity: 'wave' },
-    { id: 'Max', mood: 'calm_focus', size: 38, xPct: 50, facing: 'left', minX: 40, maxX: 62, durationMs: 2400, yOffset: 4, activity: 'walk' },
-    { id: 'Lucas', mood: 'calm_focus', size: 38, xPct: 56, facing: 'left', minX: 49, maxX: 63, durationMs: 2600, yOffset: 0, activity: 'wave' },
-    { id: 'Steve', mood: 'calm_focus', size: 40, xPct: 62, facing: 'left', minX: 52, maxX: 69, durationMs: 3100, yOffset: 0, activity: 'walk' },
-    { id: 'Eddie', mood: 'escaped_joy', size: 39, xPct: 67, facing: 'left', minX: 56, maxX: 70, durationMs: 2900, yOffset: 0, activity: 'hop' },
-  ]);
-
-  // Extra vinyl cast gently patrolling too
-  const [billyPos, setBillyPos] = useState({ xPct: 57, facing: 'right' as 'left' | 'right', durationMs: 3400 });
-  const [brennerPos, setBrennerPos] = useState({ xPct: 68, facing: 'left' as 'left' | 'right', durationMs: 3900 });
-
-  // Escape key returns cleanly
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onDismiss();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onDismiss]);
-
-  // Periodic 2027 reveal in New Year mode
-  useEffect(() => {
-    if (!season.hasYearReveal) return;
-    setYearRevealKey((k) => k + 1);
-    const id = window.setInterval(() => setYearRevealKey((k) => k + 1), 9500);
-    return () => window.clearInterval(id);
-  }, [season.hasYearReveal]);
-
-  // Organic autonomous movement for every character (non-looping!)
-  useEffect(() => {
-    let alive = true;
-    const timers: number[] = [];
-
-    const roamHero = (heroId: CharacterId) => {
-      const wait = rand(1800, 4200);
-      const t = window.setTimeout(() => {
-        if (!alive) return;
-        setHeroes((prev) =>
-          prev.map((h) => {
-            if (h.id !== heroId) return h;
-            const nextX = rand(h.minX, h.maxX);
-            const activities: HeroActorState['activity'][] = ['walk', 'hop', 'wave'];
-            return {
-              ...h,
-              xPct: nextX,
-              facing: nextX >= h.xPct ? 'right' : 'left',
-              durationMs: Math.round(rand(2200, 4000)),
-              activity: activities[Math.floor(Math.random() * activities.length)],
-            };
-          })
-        );
-        roamHero(heroId);
-      }, wait);
-      timers.push(t);
-    };
-
-    heroes.forEach((h) => roamHero(h.id));
-
-    const roamBilly = () => {
-      const t = window.setTimeout(() => {
-        if (!alive) return;
-        setBillyPos((cur) => {
-          const nextX = rand(49, 64);
-          return { xPct: nextX, facing: nextX >= cur.xPct ? 'right' : 'left', durationMs: Math.round(rand(2600, 4200)) };
-        });
-        roamBilly();
-      }, rand(2400, 4600));
-      timers.push(t);
-    };
-
-    const roamBrenner = () => {
-      const t = window.setTimeout(() => {
-        if (!alive) return;
-        setBrennerPos((cur) => {
-          const nextX = rand(64, 70.5);
-          return { xPct: nextX, facing: nextX >= cur.xPct ? 'right' : 'left', durationMs: Math.round(rand(3000, 4600)) };
-        });
-        roamBrenner();
-      }, rand(2800, 5000));
-      timers.push(t);
-    };
-
-    roamBilly();
-    roamBrenner();
-
-    return () => {
-      alive = false;
-      timers.forEach((t) => window.clearTimeout(t));
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Prune expired emote bubbles
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      const now = performance.now();
-      setEmotes((prev) => {
-        const next = prev.filter((e) => e.expiresAt > now);
-        return next.length === prev.length ? prev : next;
-      });
-    }, 240);
-    return () => window.clearInterval(id);
-  }, []);
-
-  // Autonomous prowling Demodog movement inside the Upside Down zone (76%..95%)
-  useEffect(() => {
-    let alive = true;
-    let timer: number | null = null;
-    const step = () => {
-      if (!alive) return;
-      const nextX = rand(76, 95);
-      setDogPosPct((cur) => {
-        setDogFacing(nextX >= cur ? 'right' : 'left');
-        return nextX;
-      });
-      setDogState(Math.random() < 0.3 ? 'capturing' : Math.random() < 0.65 ? 'chasing' : 'guarding');
-      timer = window.setTimeout(step, rand(1600, 3400));
-    };
-    timer = window.setTimeout(step, 1000);
-    return () => {
-      alive = false;
-      if (timer !== null) window.clearTimeout(timer);
-    };
-  }, []);
-
-  const spawnEmote = useCallback((xPct: number, yPx: number, text: string, accent = '#BAE6FD') => {
-    const id = emoteSeqRef.current++;
-    setEmotes((prev) => [
-      ...prev.slice(-5),
-      { id, xPct, yPx, text, accent, expiresAt: performance.now() + 1900 },
-    ]);
-  }, []);
-
-  const spawnBurstAtScreen = useCallback(
-    (sx: number, sy: number, count: number, colors: string[], kind: Particle['kind'] = 'spark', speed = 105) => {
-      for (let i = 0; i < count; i++) {
-        const ang = rand(0, Math.PI * 2);
-        const spd = rand(speed * 0.28, speed);
-        particlesRef.current.push({
-          x: sx,
-          y: sy,
-          vx: Math.cos(ang) * spd,
-          vy: Math.sin(ang) * spd - (kind === 'fw' ? 14 : 32),
-          r: kind === 'fw' ? rand(2.2, 3.8) : kind === 'pop' ? rand(3, 5) : rand(1.8, 3.6),
-          rot: rand(0, Math.PI * 2),
-          vrot: rand(-6, 6),
-          life: 0,
-          maxLife: kind === 'fw' ? rand(1.0, 1.7) : kind === 'pop' ? rand(1.5, 2.4) : rand(0.6, 1.25),
-          kind,
-          color: colors[i % colors.length],
-        });
-      }
-    },
-    []
+  const roundSessions = useMemo(
+    () => (activeRound ? sessions.filter((s) => s.round_id === activeRound.id) : sessions),
+    [activeRound, sessions]
   );
 
-  const triggerSeasonalCelebration = () => {
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    if (season.id === 'new_year') {
-      for (let b = 0; b < 3; b++) {
-        spawnBurstAtScreen(width * (0.18 + b * 0.22), height * rand(0.18, 0.34), 34, season.particleColors, 'fw', 175);
+  const isLiveRound = activeRound?.status === 'live';
+  const hasRealSessions = roundSessions.length > 0;
+
+  const gateState = deriveGateStateFromRound(activeRound?.status);
+  const ruler = useMemo(
+    () => computeRulerVerdict(roundSessions, gateState),
+    [roundSessions, gateState]
+  );
+
+  // Build dynamic cast list strictly from real participant results (or clean resting cast when empty)
+  const stageActors = useMemo<StagePlayerActor[]>(() => {
+    if (hasRealSessions) {
+      const enriched = roundSessions.map((s) => {
+        const mood = deriveAvatarMood({
+          escapeStatus: s.escape_status,
+          remainingRatio,
+          idleHesitation: s.idle_hesitation,
+          isLive: isLiveRound,
+        });
+        return { session: s, mood };
+      });
+
+      const byMood = new Map<AvatarMood, typeof enriched>();
+      for (const item of enriched) {
+        const arr = byMood.get(item.mood) ?? [];
+        arr.push(item);
+        byMood.set(item.mood, arr);
       }
-      // Side poppetti cannons
-      for (let i = 0; i < 24; i++) {
-        particlesRef.current.push({
-          x: width * 0.08,
-          y: height * 0.85,
-          vx: rand(120, 290),
-          vy: -rand(260, 440),
-          r: rand(3.2, 5.2),
-          rot: rand(0, Math.PI * 2),
-          vrot: rand(-9, 9),
-          life: 0,
-          maxLife: rand(1.7, 2.6),
-          kind: 'pop',
-          color: season.particleColors[i % season.particleColors.length],
+
+      const result: StagePlayerActor[] = [];
+      for (const [mood, list] of byMood.entries()) {
+        list.forEach(({ session }, idx) => {
+          const prog = totalQuestions > 0 ? session.answered_count / totalQuestions : 0;
+          const slot = computeStageSlot(mood, idx, list.length, prog);
+          result.push({
+            key: session.id,
+            sessionId: session.id,
+            participantName: session.participant_name,
+            character: session.avatar_character,
+            mood,
+            answeredCount: session.answered_count,
+            isLiveSession: true,
+            baseXPct: slot.xPct,
+            laneBottomPx: slot.laneBottomPx,
+            scale: slot.scale,
+            facing: slot.facing,
+          });
         });
       }
-      setYearRevealKey((k) => k + 1);
-      spawnEmote(36, 220, 'Happy New Year 2027!', '#FDE047');
-    } else if (season.id === 'pongal') {
-      setPongalBoil(true);
-      window.setTimeout(() => setPongalBoil(false), 650);
-      spawnBurstAtScreen(width * 0.39, height - 160, 26, ['#FDE047', '#FB923C', '#FFFBEB', '#4ADE80'], 'spark', 135);
-      spawnEmote(39, 196, 'Pongalo Pongal!', '#FDE047');
-    } else if (season.id === 'christmas') {
-      spawnBurstAtScreen(width * 0.36, height * 0.26, 36, ['#FFFFFF', '#BAE6FD', '#7DD3FC', '#FDE68A'], 'spark', 125);
-      spawnEmote(36, 178, 'Merry Christmas!', '#7DD3FC');
-    } else {
-      spawnBurstAtScreen(width * 0.38, height * 0.56, 28, season.particleColors, 'spark', 110);
-      spawnEmote(38, 178, 'Hawkins Forever!', season.accent);
+      return result;
     }
-  };
 
-  const triggerActorReaction = (id: string, xPct: number, accent: string, customText?: string) => {
-    setJumpingId(id);
-    window.setTimeout(() => setJumpingId((c) => (c === id ? null : c)), 480);
-    const sx = (xPct / 100) * window.innerWidth;
-    const sy = window.innerHeight * 0.72;
-    spawnBurstAtScreen(sx, sy, 16, [accent, '#F8FAFC', season.secondary], 'spark', 98);
-    spawnEmote(xPct, 134, customText || CAST_QUOTES[activeSeasonId]?.[id] || 'Hello!', accent);
-  };
+    // Empty round: calm resting roster where clicking any character lets you preview its 6 statuses
+    return ALL_CHARACTERS.map((charId, idx) => {
+      const mood = previewMoodByChar[charId] ?? 'calm_focus';
+      const slot = computeStageSlot(mood, idx, ALL_CHARACTERS.length, 0.45);
+      return {
+        key: `idle-${charId}`,
+        participantName: charId,
+        character: charId,
+        mood,
+        answeredCount: 0,
+        isLiveSession: false,
+        baseXPct: slot.xPct,
+        laneBottomPx: slot.laneBottomPx,
+        scale: slot.scale,
+        facing: slot.facing,
+      };
+    });
+  }, [hasRealSessions, roundSessions, remainingRatio, isLiveRound, totalQuestions, previewMoodByChar]);
 
-  // Re-seed ambient particles whenever season changes
-  useEffect(() => {
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    const count = season.particleKind === 'fireflies' ? 46 : season.particleKind === 'snow' ? 96 : 74;
-    particlesRef.current = Array.from({ length: count }, (_, i) => ({
-      x: Math.random() * width,
-      y: Math.random() * height,
-      vx:
-        season.particleKind === 'fireflies'
-          ? rand(-14, 14)
-          : season.particleKind === 'petals'
-            ? rand(-18, 26)
-            : rand(-16, 24),
-      vy:
-        season.particleKind === 'fireflies'
-          ? rand(-10, 10)
-          : season.particleKind === 'confetti'
-            ? rand(30, 72)
-            : rand(20, 48),
-      r:
-        season.particleKind === 'snow'
-          ? i % 6 === 0
-            ? rand(3.2, 5.2)
-            : rand(1.1, 2.6)
-          : season.particleKind === 'confetti'
-            ? rand(2.5, 4.8)
-            : season.particleKind === 'petals'
-              ? rand(2.5, 4.8)
-              : rand(1.2, 2.6),
-      rot: rand(0, Math.PI * 2),
-      vrot: rand(-3.5, 3.5),
-      life: 0,
-      maxLife: 999999,
-      kind: 'ambient',
-      color: season.particleColors[i % season.particleColors.length],
-    }));
-  }, [season]);
+  const stageActorsRef = useRef(stageActors);
+  stageActorsRef.current = stageActors;
 
-  // Unified high-FPS canvas loop
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    let rafId = 0;
-    let width = window.innerWidth;
-    let height = window.innerHeight;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-
-    const resize = () => {
-      width = window.innerWidth;
-      height = window.innerHeight;
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  // Live mood counts synchronized to ProjectorView
+  const statusCounts = useMemo(() => {
+    const counts: Record<AvatarMood, number> = {
+      calm_focus: 0,
+      alert_sweat: 0,
+      panic_sprint: 0,
+      cursed_critical: 0,
+      escaped_joy: 0,
+      trapped_void: 0,
     };
-    resize();
+    if (hasRealSessions) {
+      stageActors.forEach((a) => {
+        counts[a.mood] += 1;
+      });
+    }
+    return counts;
+  }, [hasRealSessions, stageActors]);
 
-    let lastTime = performance.now();
-    let nextFirework = lastTime + 900;
-    let nextSteam = lastTime + 240;
-    let nextEmber = lastTime + 200;
+  const latestIncident = useMemo(() => {
+    const meaningful = incidents.filter(
+      (evt) => evt.category === 'join' || evt.category === 'escape' || evt.category === 'trapped' || evt.category === 'timer'
+    );
+    return meaningful[meaningful.length - 1] ?? null;
+  }, [incidents]);
+
+  // Victory winner is STRICTLY null while any player is Focused, On edge, Sprinting, or Critical (silent world until win!)
+  const victoryWinner = useMemo<'vecna' | 'demodog' | 'characters' | null>(() => {
+    if (hasRealSessions) {
+      if (!ruler.isFinal || ruler.winner === 'awaiting') return null;
+      return ruler.winner;
+    }
+    // Empty-round preview: celebrate ONLY once every character is resolved as Escaped or Trapped
+    const stillActive = stageActors.some(
+      (a) =>
+        a.mood === 'calm_focus' ||
+        a.mood === 'alert_sweat' ||
+        a.mood === 'panic_sprint' ||
+        a.mood === 'cursed_critical'
+    );
+    if (stillActive || stageActors.length === 0) return null;
+    const trappedN = stageActors.filter((a) => a.mood === 'trapped_void').length;
+    const half = stageActors.length / 2;
+    if (trappedN > half) return 'vecna';
+    if (trappedN === half) return 'demodog';
+    return 'characters';
+  }, [hasRealSessions, ruler.isFinal, ruler.winner, stageActors]);
+
+  const victoryWinnerRef = useRef(victoryWinner);
+  victoryWinnerRef.current = victoryWinner;
+
+  // Reset seasonal chapter clock on season change
+  useEffect(() => {
+    setChapterIndex(0);
+    setChapterProgress(0);
+    chapterStartRef.current = performance.now();
+  }, [season.id]);
+
+  // Advance seasonal atmosphere chapters smoothly in the background
+  useEffect(() => {
+    let rafId = 0;
+    const step = (now: number) => {
+      const currentChapter = chapters[chapterIndex] ?? chapters[0];
+      const elapsed = now - chapterStartRef.current;
+      const prog = Math.min(1, elapsed / currentChapter.durationMs);
+      setChapterProgress(prog);
+      if (elapsed >= currentChapter.durationMs) {
+        const nextIdx = (chapterIndex + 1) % chapters.length;
+        chapterStartRef.current = now;
+        setChapterIndex(nextIdx);
+        setChapterProgress(0);
+        if (nextIdx === chapters.length - 1 && victoryWinnerRef.current) {
+          stageRef.current?.triggerMajorDrama();
+        }
+      }
+      rafId = window.requestAnimationFrame(step);
+    };
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [chapters, chapterIndex]);
+
+  // Number of dynamic hunter Demodogs released (1 per active sprinting/critical/trapped player, max 6)
+  const desiredDogCount = useMemo(() => {
+    const activeThreat =
+      statusCounts.panic_sprint + statusCounts.cursed_critical + statusCounts.trapped_void;
+    if (hasRealSessions) {
+      return Math.max(1, Math.min(6, activeThreat > 0 ? activeThreat : 1));
+    }
+    const previewThreat = stageActors.filter(
+      (a) => a.mood === 'panic_sprint' || a.mood === 'cursed_critical' || a.mood === 'trapped_void'
+    ).length;
+    return Math.max(1, Math.min(6, previewThreat > 0 ? previewThreat : 1));
+  }, [hasRealSessions, statusCounts, stageActors]);
+
+  const desiredDogCountRef = useRef(desiredDogCount);
+  desiredDogCountRef.current = desiredDogCount;
+
+  // 60fps real-time physics for participants, wall-break fissures, Demodog release chase,
+  // Vecna breach → stalk → grab → drag through wall, and Mind Flayer handover for ANY N players!
+  useEffect(() => {
+    let rafId = 0;
+    let lastNow = performance.now();
+    const posState: Record<string, { x: number; y: number; phase: number; facing: 1 | -1 }> = {};
+    const dogPos: Array<{ x: number; y: number; facing: 1 | -1 }> = [];
+    const dogStateCache: DemodogState[] = [];
+    let lastDogUiSync = 0;
+
+    // Live Vecna & Mind Flayer capture queue state machine (strictly one-shot per trapped player — zero looping!)
+    let knownTrappedKeys = new Set<string>();
+    const pendingQueue: string[] = [];
+    const heldByFlayer = new Map<string, number>(); // key -> slot index
+    let activeTargetKey: string | null = null;
+    let activePhase: 'idle' | 'breach' | 'stalk' | 'grab' | 'drag' | 'handover' = 'idle';
+    let phaseElapsed = 0;
+    let grabFired = false;
+    let breachFired = false;
+    let handoverFired = false;
+
+    const vecna = {
+      x: 78,
+      y: 0,
+      facing: -1 as 1 | -1,
+      handoverGlow: 0,
+    };
+    const wall = {
+      breach: 0,
+      shake: 0,
+      impactFlash: 0,
+      flayerPulse: 0,
+      lastWallPound: 0,
+    };
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
-      lastTime = now;
-      const curSeason = seasonRef.current;
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
+      lastNow = now;
+      const actors = stageActorsRef.current;
+      const visuals: LiveActorVisual[] = [];
 
-      if (!prefersReduced) {
-        if (curSeason.hasFireworks && now >= nextFirework) {
-          const fx = rand(width * 0.12, width * 0.64);
-          const fy = rand(height * 0.12, height * 0.4);
-          spawnBurstAtScreen(fx, fy, 30, curSeason.particleColors, 'fw', 142);
-          nextFirework = now + rand(1100, 2500);
-        }
+      const sprinting = actors.filter((a) => a.mood === 'panic_sprint');
+      const critical = actors.filter((a) => a.mood === 'cursed_critical');
+      const trapped = actors.filter((a) => a.mood === 'trapped_void');
+      const onEdge = actors.filter((a) => a.mood === 'alert_sweat');
+      const trappedSet = new Set(trapped.map((a) => a.key));
 
-        if (curSeason.hasPongalPot && now >= nextSteam) {
-          particlesRef.current.push({
-            x: width * 0.39 + rand(-8, 8),
-            y: height - 196,
-            vx: rand(-8, 12),
-            vy: -rand(24, 42),
-            r: rand(4, 8),
-            rot: 0,
-            vrot: 0,
-            life: 0,
-            maxLife: rand(1.4, 2.2),
-            kind: 'steam',
-            color: 'rgba(255,251,235,0.6)',
-          });
-          nextSteam = now + rand(200, 440);
-        }
-
-        if (now >= nextEmber) {
-          particlesRef.current.push({
-            x: rand(width * 0.74, width * 0.98),
-            y: rand(height * 0.56, height * 0.92),
-            vx: rand(-14, 14),
-            vy: -rand(16, 38),
-            r: rand(1.5, 3),
-            rot: 0,
-            vrot: 0,
-            life: 0,
-            maxLife: rand(1.4, 2.6),
-            kind: 'ember',
-            color: Math.random() < 0.7 ? '#FB7185' : '#7DD3FC',
-          });
-          nextEmber = now + rand(200, 400);
+      // Keep queue & held map strictly synced to current N trapped players
+      for (const k of Array.from(heldByFlayer.keys())) {
+        if (!trappedSet.has(k)) heldByFlayer.delete(k);
+      }
+      for (let i = pendingQueue.length - 1; i >= 0; i--) {
+        if (!trappedSet.has(pendingQueue[i])) pendingQueue.splice(i, 1);
+      }
+      for (const k of Array.from(knownTrappedKeys)) {
+        if (!trappedSet.has(k)) knownTrappedKeys.delete(k);
+      }
+      // Enqueue any newly trapped player right away (at front so user sees instant reaction!)
+      for (const tActor of trapped) {
+        if (!knownTrappedKeys.has(tActor.key)) {
+          knownTrappedKeys.add(tActor.key);
+          pendingQueue.unshift(tActor.key);
         }
       }
+      if (activeTargetKey && !trappedSet.has(activeTargetKey)) {
+        activeTargetKey = null;
+        activePhase = 'idle';
+        phaseElapsed = 0;
+      }
 
-      ctx.clearRect(0, 0, width, height);
-      const next: Particle[] = [];
-      const wind = pointerRef.current.active ? pointerRef.current.nx * 28 : 0;
-
-      for (const p of particlesRef.current) {
-        if (p.kind === 'ambient') {
-          if (!prefersReduced) {
-            p.x += (p.vx + (curSeason.particleKind === 'fireflies' ? 0 : wind)) * dt;
-            p.y += p.vy * dt;
-            p.rot += p.vrot * dt;
-
-            if (curSeason.particleKind === 'fireflies') {
-              if (p.x < 10 || p.x > width - 10) p.vx *= -1;
-              if (p.y < 10 || p.y > height - 10) p.vy *= -1;
-            } else {
-              if (p.y > height + 12) {
-                p.y = -12;
-                p.x = Math.random() * width;
-              }
-              if (p.x > width + 14) p.x = -14;
-              if (p.x < -14) p.x = width + 14;
-            }
-          }
-
-          ctx.save();
-          ctx.translate(p.x, p.y);
-          ctx.rotate(p.rot);
-          if (curSeason.particleKind === 'confetti') {
-            ctx.fillStyle = p.color;
-            ctx.globalAlpha = 0.88;
-            ctx.fillRect(-p.r, -p.r * 0.45, p.r * 2, p.r * 0.9);
-          } else if (curSeason.particleKind === 'petals') {
-            ctx.fillStyle = p.color;
-            ctx.globalAlpha = 0.82;
-            ctx.beginPath();
-            ctx.ellipse(0, 0, p.r * 1.15, p.r * 0.6, 0, 0, Math.PI * 2);
-            ctx.fill();
-          } else if (curSeason.particleKind === 'fireflies') {
-            const pulse = 0.45 + Math.sin(now * 0.004 + p.rot) * 0.4;
-            const g = ctx.createRadialGradient(0, 0, 0, 0, 0, p.r * 3.8);
-            g.addColorStop(0, p.color);
-            g.addColorStop(1, 'rgba(0,0,0,0)');
-            ctx.globalAlpha = Math.max(0.15, pulse);
-            ctx.fillStyle = g;
-            ctx.beginPath();
-            ctx.arc(0, 0, p.r * 3.8, 0, Math.PI * 2);
-            ctx.fill();
-          } else if (p.r > 3.1) {
-            const g = ctx.createRadialGradient(0, 0, 0, 0, 0, p.r * 1.6);
-            g.addColorStop(0, 'rgba(255,255,255,0.92)');
-            g.addColorStop(1, 'rgba(186,230,253,0)');
-            ctx.globalAlpha = 0.48;
-            ctx.fillStyle = g;
-            ctx.beginPath();
-            ctx.arc(0, 0, p.r * 1.6, 0, Math.PI * 2);
-            ctx.fill();
+      // Start next un-captured trapped player in Vecna's one-shot breach → stalk → grab → drag → handover cycle.
+      // Once handed over to the Mind Flayer, players STAY held (no looping!) so Vecna focuses on remaining players.
+      if (!activeTargetKey && pendingQueue.length > 0) {
+        activeTargetKey = pendingQueue.shift() ?? null;
+        if (activeTargetKey) {
+          activePhase = 'breach';
+          phaseElapsed = 0;
+          breachFired = false;
+          grabFired = false;
+          handoverFired = false;
+          // Place victim on the left-side threshold just outside the seam so Vecna physically drags them THROUGH the wall!
+          if (!posState[activeTargetKey]) {
+            posState[activeTargetKey] = { x: 60, y: 0, phase: 0, facing: -1 };
           } else {
-            ctx.fillStyle = p.color;
-            ctx.globalAlpha = 0.82;
-            ctx.beginPath();
-            ctx.arc(0, 0, p.r, 0, Math.PI * 2);
-            ctx.fill();
+            posState[activeTargetKey].x = 58 + (trapped.findIndex((a) => a.key === activeTargetKey) % 3) * 3;
+            posState[activeTargetKey].y = 0;
           }
-          ctx.restore();
-          next.push(p);
-          continue;
         }
-
-        p.life += dt;
-        if (p.life >= p.maxLife) continue;
-        const t = p.life / p.maxLife;
-        const alpha = 1 - t;
-
-        if (p.kind === 'ripple') {
-          ctx.strokeStyle = p.color;
-          ctx.globalAlpha = alpha * 0.72;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.r + t * 54, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.globalAlpha = 1;
-          next.push(p);
-          continue;
-        }
-
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        p.rot += p.vrot * dt;
-
-        if (p.kind === 'pop') {
-          p.vx *= 0.985;
-          p.vy += 290 * dt;
-          ctx.save();
-          ctx.translate(p.x, p.y);
-          ctx.rotate(p.rot);
-          ctx.globalAlpha = alpha;
-          ctx.fillStyle = p.color;
-          ctx.fillRect(-p.r, -p.r * 0.45, p.r * 2, p.r * 0.9);
-          ctx.restore();
-        } else {
-          if (p.kind === 'spark' || p.kind === 'fw') p.vy += 108 * dt;
-          if (p.kind === 'fw') p.vx *= 0.97;
-          if (p.kind === 'steam') p.r += dt * 7;
-
-          ctx.globalAlpha = Math.max(0, alpha * (p.kind === 'steam' ? 0.48 : 0.94));
-          ctx.fillStyle = p.color;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.globalAlpha = 1;
-        next.push(p);
       }
-      particlesRef.current = next;
+
+      // Wall breach pressure driven by live sprinting, critical & trapped players
+      const hasAnyThreat = sprinting.length > 0 || critical.length > 0 || trapped.length > 0;
+      const targetBreach =
+        trapped.length > 0
+          ? 0.92
+          : critical.length > 0
+            ? 0.72
+            : sprinting.length > 0
+              ? 0.58
+              : onEdge.length > 0
+                ? 0.22
+                : 0.04;
+      wall.breach += (targetBreach - wall.breach) * Math.min(1, dt * 2.4);
+      wall.shake = Math.max(0, wall.shake - dt * 1.9);
+      wall.impactFlash = Math.max(0, wall.impactFlash - dt * 2.2);
+      wall.flayerPulse = Math.max(0, wall.flayerPulse - dt * 1.5);
+      vecna.handoverGlow = Math.max(0, vecna.handoverGlow - dt * 1.4);
+
+      const currentWinner = victoryWinnerRef.current;
+
+      // Periodic wall-pound tremor & spark burst ONLY while active runners are sprinting/critical (never on win or after last capture!)
+      if (!currentWinner && (sprinting.length > 0 || critical.length > 0) && now - wall.lastWallPound > 1950) {
+        wall.lastWallPound = now;
+        wall.shake = Math.max(wall.shake, sprinting.length > 0 ? 0.65 : 0.42);
+        wall.impactFlash = Math.max(wall.impactFlash, 0.45);
+        stageRef.current?.triggerWallImpact(72, 92, '#E71D36');
+      }
+
+      // Advance active Vecna capture choreography
+      let vecnaArmTarget: { xPct: number; yPx: number } | null = null;
+      let vecnaMode: WallDramaVisual['vecna']['mode'] = 'lurk';
+      const activeTargetActor = activeTargetKey ? trapped.find((a) => a.key === activeTargetKey) ?? null : null;
+
+      if (activeTargetActor && activeTargetKey) {
+        phaseElapsed += dt;
+        const tp = posState[activeTargetKey] ?? { x: 60, y: 0, phase: 0, facing: -1 as 1 | -1 };
+        posState[activeTargetKey] = tp;
+
+        if (activePhase === 'breach') {
+          vecnaMode = 'breach';
+          vecna.facing = -1;
+          vecna.x += (69.5 - vecna.x) * Math.min(1, dt * 4.2);
+          vecna.y = Math.sin(now * 0.008) * 3;
+          wall.shake = Math.max(wall.shake, 0.85);
+          if (!breachFired && phaseElapsed > 0.16) {
+            breachFired = true;
+            wall.impactFlash = 0.9;
+            stageRef.current?.triggerWallImpact(72, 96, '#E71D36');
+          }
+          if (phaseElapsed >= 0.85) {
+            activePhase = 'stalk';
+            phaseElapsed = 0;
+          }
+        } else if (activePhase === 'stalk') {
+          vecnaMode = 'stalk';
+          const goalX = Math.max(54, tp.x + 5.5);
+          vecna.facing = -1;
+          vecna.x += (goalX - vecna.x) * Math.min(1, dt * 3.8);
+          vecna.y = 0;
+          vecnaArmTarget = { xPct: tp.x, yPx: tp.y + 8 };
+          if (phaseElapsed >= 0.95) {
+            activePhase = 'grab';
+            phaseElapsed = 0;
+          }
+        } else if (activePhase === 'grab') {
+          vecnaMode = 'grab';
+          vecna.facing = -1;
+          vecna.x += (tp.x + 5.2 - vecna.x) * Math.min(1, dt * 5.0);
+          vecnaArmTarget = { xPct: tp.x, yPx: tp.y };
+          if (!grabFired) {
+            grabFired = true;
+            wall.shake = 0.72;
+            wall.impactFlash = 0.7;
+            stageRef.current?.triggerWallImpact(tp.x, 36, '#FF4D6D');
+          }
+          if (phaseElapsed >= 0.85) {
+            activePhase = 'drag';
+            phaseElapsed = 0;
+          }
+        } else if (activePhase === 'drag') {
+          vecnaMode = 'drag';
+          const p = Math.min(1, phaseElapsed / 1.35);
+          // Smooth pull dragging the trapped participant straight back through the cracked seam (→ 86%)
+          const ease = p * p * (3 - 2 * p);
+          vecna.facing = -1; // dragging backward while staring at the players!
+          vecna.x = tp.x + 5.2;
+          const targetDragX = 60 + ease * 25.5;
+          tp.x += (targetDragX - tp.x) * Math.min(1, dt * 8.5);
+          if (Math.abs(tp.x - 72) < 2.2) {
+            wall.shake = Math.max(wall.shake, 0.92);
+            wall.impactFlash = Math.max(wall.impactFlash, 0.65);
+          }
+          vecnaArmTarget = { xPct: tp.x, yPx: tp.y };
+          if (phaseElapsed >= 1.35) {
+            activePhase = 'handover';
+            phaseElapsed = 0;
+          }
+        } else if (activePhase === 'handover') {
+          vecnaMode = 'handover';
+          vecna.facing = 1;
+          vecna.x += (82.5 - vecna.x) * Math.min(1, dt * 4.0);
+          vecna.handoverGlow = 0.95;
+          vecnaArmTarget = { xPct: tp.x, yPx: tp.y };
+          if (!handoverFired && phaseElapsed > 0.35) {
+            handoverFired = true;
+            wall.flayerPulse = 1.0;
+            wall.impactFlash = 0.85;
+            stageRef.current?.triggerWallImpact(87, 134, '#FF4D6D');
+          }
+          if (phaseElapsed >= 1.1) {
+            const slotIdx = heldByFlayer.size;
+            heldByFlayer.set(activeTargetKey, slotIdx);
+            activeTargetKey = null;
+            activePhase = 'idle';
+            phaseElapsed = 0;
+          }
+        }
+      } else if (critical.length > 0) {
+        // Focus on the closest remaining critical player across the cracked seam with reaching grab vine
+        vecnaMode = 'stalk';
+        vecna.facing = -1;
+        vecna.x += (70.0 - vecna.x) * Math.min(1, dt * 2.4);
+        const nearestCrit = critical.reduce((best, cur) => {
+          const bx = posState[best.key]?.x ?? 0;
+          const cx = posState[cur.key]?.x ?? 0;
+          return cx > bx ? cur : best;
+        }, critical[0]);
+        const targetPos = posState[nearestCrit.key];
+        if (targetPos) {
+          vecnaArmTarget = { xPct: targetPos.x, yPx: targetPos.y };
+        }
+      } else if (sprinting.length > 0) {
+        // Watch the nearest sprinting player from the breached wall while Demodogs give chase
+        vecnaMode = 'breach';
+        vecna.facing = -1;
+        vecna.x += (71.2 - vecna.x) * Math.min(1, dt * 2.6);
+      } else if (currentWinner === 'vecna') {
+        // Vecna WON (> half captured): celebrate victoriously with arms raised while crackers burst!
+        vecnaMode = 'celebrate';
+        vecna.facing = -1;
+        vecna.x += (81.5 - vecna.x) * Math.min(1, dt * 2.4);
+        vecna.y = 14 + Math.sin(now * 0.005) * 6;
+        vecna.handoverGlow = 0.85;
+      } else if (currentWinner === 'characters') {
+        // Real World Win: Vecna retreats silently back into the shadows
+        vecnaMode = 'lurk';
+        vecna.facing = 1;
+        vecna.x += (91 - vecna.x) * Math.min(1, dt * 1.4);
+        vecna.y = 0;
+      } else if (trapped.length > 0) {
+        // All trapped victims are already handed to the Mind Flayer; Vecna stands guard silently (no looping!)
+        vecnaMode = 'lurk';
+        vecna.facing = -1;
+        vecna.x += (79.5 - vecna.x) * Math.min(1, dt * 1.6);
+        vecna.y = 0;
+      } else {
+        vecnaMode = 'lurk';
+        vecna.facing = -1;
+        vecna.x += (81.5 - vecna.x) * Math.min(1, dt * 1.5);
+        vecna.y = 0;
+      }
+
+      // Compute Mind Flayer target anchors for every held / handed-over player
+      const flayerTargets: WallDramaVisual['flayer']['targets'] = [];
+
+      // Update EVERY player actor's 60fps transform
+      for (let i = 0; i < actors.length; i++) {
+        const a = actors[i];
+        if (!posState[a.key]) {
+          posState[a.key] = { x: a.baseXPct, y: 0, phase: i * 1.13, facing: a.facing };
+        }
+        const ps = posState[a.key];
+        const t = now * 0.001 + ps.phase;
+
+        let targetX = a.baseXPct;
+        let offsetY = 0;
+        let tiltDeg = 0;
+        let facing: 1 | -1 = a.facing;
+        let sx = 1;
+        let sy = 1;
+
+        if (a.mood === 'trapped_void') {
+          if (activeTargetKey === a.key) {
+            if (activePhase === 'breach' || activePhase === 'stalk') {
+              // Struggling at the edge of the cracked wall while Vecna advances
+              targetX = ps.x + Math.sin(t * 9) * 0.35;
+              offsetY = Math.abs(Math.sin(t * 14)) * 4;
+              tiltDeg = Math.sin(t * 16) * 6;
+              facing = -1;
+            } else if (activePhase === 'grab') {
+              targetX = ps.x;
+              offsetY = 38 + Math.sin(t * 12) * 4;
+              tiltDeg = Math.sin(t * 18) * 10;
+              facing = 1;
+            } else if (activePhase === 'drag') {
+              // Physically dragged through the wall! (ps.x directly driven by drag phase)
+              targetX = ps.x;
+              offsetY = 44 + Math.sin(t * 10) * 6;
+              tiltDeg = -18 + Math.sin(t * 15) * 6;
+              facing = -1;
+            } else {
+              // handover: hoisted high straight into the Mind Flayer's descending tendrils
+              const lift = Math.min(1, phaseElapsed / 0.85);
+              targetX = 87.2 + Math.sin(t * 2) * 1.1;
+              offsetY = 48 + lift * 84;
+              tiltDeg = Math.sin(t * 7) * 8;
+              facing = 1;
+              flayerTargets.push({ xPct: ps.x, yPx: ps.y, active: true });
+            }
+          } else {
+            // Held aloft beneath the Mind Flayer in the Upside Down (supports ANY N trapped players!)
+            const slotIdx = heldByFlayer.get(a.key) ?? (i % 6);
+            const col = slotIdx % 4;
+            const row = Math.floor(slotIdx / 4) % 2;
+            targetX = 80.5 + col * 4.4 + Math.sin(t * 1.1) * 1.1;
+            offsetY = 92 + row * 28 + Math.sin(t * 1.8 + slotIdx) * 8;
+            tiltDeg = Math.sin(t * 1.2 + slotIdx) * 9;
+            facing = -1;
+            flayerTargets.push({ xPct: ps.x, yPx: ps.y, active: false });
+          }
+        } else if (a.mood === 'panic_sprint') {
+          // Real energetic sprint running away from the breached wall & chasing Demodog!
+          const strideWave = Math.sin(t * 2.35);
+          targetX = Math.max(12, Math.min(62, a.baseXPct + strideWave * 11));
+          facing = Math.cos(t * 2.35) >= 0 ? 1 : -1;
+          offsetY = Math.abs(Math.sin(t * 11.2)) * 9.5;
+          tiltDeg = facing * 12;
+          sx = 0.96 + Math.abs(Math.sin(t * 11.2)) * 0.06;
+          sy = 1.04 - Math.abs(Math.sin(t * 11.2)) * 0.06;
+        } else if (a.mood === 'cursed_critical') {
+          targetX = a.baseXPct + Math.sin(t * 2.9) * 0.9;
+          offsetY = 16 + Math.sin(t * 3.4) * 5;
+          tiltDeg = Math.sin(t * 14) * 4;
+          facing = 1;
+        } else if (a.mood === 'alert_sweat') {
+          targetX = a.baseXPct + Math.sin(t * 1.9) * 2.0;
+          facing = Math.cos(t * 1.6) >= 0 ? 1 : -1;
+          offsetY = Math.abs(Math.sin(t * 4.2)) * 2.6;
+          tiltDeg = Math.sin(t * 5.2) * 2.8;
+        } else if (a.mood === 'escaped_joy') {
+          targetX = a.baseXPct + Math.sin(t * 0.7) * 1.1;
+          // Jump joyfully during Real World Win celebration; calm relief while others are still racing
+          if (currentWinner === 'characters') {
+            offsetY = Math.abs(Math.sin(t * 7.2)) * 18;
+            tiltDeg = Math.sin(t * 6.5) * 6;
+          } else {
+            offsetY = Math.abs(Math.sin(t * 2.2)) * 3.0;
+            tiltDeg = Math.sin(t * 1.4) * 1.5;
+          }
+        } else {
+          targetX = a.baseXPct;
+          offsetY = Math.sin(t * 1.5) * 1.6;
+        }
+
+        const isDragged = activeTargetKey === a.key && activePhase === 'drag';
+        if (!isDragged) {
+          ps.x += (targetX - ps.x) * (a.mood === 'panic_sprint' ? 0.14 : 0.09);
+        }
+        ps.y += (offsetY - ps.y) * 0.14;
+        ps.facing = facing;
+
+        const el = actorDomRefs.current[a.key];
+        if (el) {
+          el.style.left = `${ps.x.toFixed(2)}%`;
+          el.style.bottom = `${a.laneBottomPx}px`;
+          el.style.transform = `translate3d(0, ${(-ps.y).toFixed(1)}px, 0) translateX(-50%) scale(${(a.scale * sx).toFixed(3)}, ${(a.scale * sy).toFixed(3)}) rotate(${tiltDeg.toFixed(2)}deg)`;
+          const inner = el.firstElementChild as HTMLElement | null;
+          if (inner) {
+            inner.style.transform = facing === -1 ? 'scaleX(-1)' : 'none';
+          }
+        }
+
+        visuals.push({
+          key: a.key,
+          xPct: ps.x,
+          yPx: ps.y,
+          mood: a.mood,
+          accent: CHARACTER_META[a.character]?.accent ?? season.accent,
+          facing,
+        });
+      }
+
+      // Dynamic Demodog pack: released out of the breached wall to chase sprinting players!
+      const chaseTargets = [...sprinting, ...critical, ...trapped];
+      const nextDogStates: DemodogState[] = [];
+      let dogStateChanged = false;
+      const activeDogCount = desiredDogCountRef.current;
+      const dogEls = dogDomRefs.current;
+      for (let d = 0; d < activeDogCount; d++) {
+        const el = dogEls[d];
+        if (!dogPos[d]) {
+          dogPos[d] = { x: 84 + d * 2.5, y: 0, facing: -1 };
+        }
+        const dp = dogPos[d];
+        const prey = chaseTargets.length > 0 ? chaseTargets[d % chaseTargets.length] : null;
+        let goalX = 88 + (d % 2) * 3;
+        let goalY = 0;
+        let dState: DemodogState = 'guarding';
+
+        if (currentWinner === 'demodog') {
+          // Demodog & Demogorgon exact-half tie win: leap & celebrate!
+          goalX = 76 + (d % 3) * 5.2;
+          goalY = Math.abs(Math.sin(now * 0.011 + d * 1.1)) * 18;
+          dp.facing = d % 2 === 0 ? -1 : 1;
+          dState = 'capturing';
+        } else if (prey && prey.mood === 'panic_sprint') {
+          const pp = posState[prey.key];
+          if (pp) {
+            // Sprint right behind the escaping player across the dimensional breach!
+            goalX = Math.max(16, Math.min(72, pp.x + 7.5 + (d % 2) * 2.5));
+            goalY = Math.abs(Math.sin(now * 0.014 + d)) * 6;
+            dp.facing = goalX < dp.x ? -1 : 1;
+            dState = 'chasing';
+          }
+        } else if (prey && prey.mood === 'cursed_critical') {
+          const pp = posState[prey.key];
+          if (pp) {
+            goalX = pp.x + 6 + Math.sin(now * 0.004 + d) * 3;
+            goalY = Math.abs(Math.sin(now * 0.01 + d)) * 4;
+            dp.facing = goalX < dp.x ? -1 : 1;
+            dState = 'capturing';
+          }
+        } else if (prey && prey.mood === 'trapped_void') {
+          goalX = activePhase === 'breach' ? 66 : 75 + (d % 3) * 3.5;
+          goalY = Math.abs(Math.sin(now * 0.009 + d)) * 4;
+          dp.facing = -1;
+          dState = 'capturing';
+        } else if (onEdge.length > 0) {
+          goalX = 76 + Math.sin(now * 0.002 + d) * 2.5;
+          dp.facing = -1;
+          dState = 'chasing';
+        }
+
+        dp.x += (goalX - dp.x) * Math.min(1, dt * (dState === 'chasing' ? 3.8 : 2.2));
+        dp.y += (goalY - dp.y) * Math.min(1, dt * 8);
+
+        if (el) {
+          el.style.left = `${dp.x.toFixed(2)}%`;
+          el.style.bottom = `${36 + (d % 2) * 14}px`;
+          el.style.transform = `translate3d(0, ${(-dp.y).toFixed(1)}px, 0) translateX(-50%)`;
+          const inner = el.firstElementChild as HTMLElement | null;
+          if (inner) {
+            inner.style.transform = dp.facing === 1 ? 'scaleX(-1)' : 'none';
+          }
+        }
+        nextDogStates.push(dState);
+        if (dogStateCache[d] !== dState) dogStateChanged = true;
+      }
+
+      if (dogStateChanged && now - lastDogUiSync > 240) {
+        lastDogUiSync = now;
+        for (let d = 0; d < nextDogStates.length; d++) dogStateCache[d] = nextDogStates[d];
+        setDogSpriteStates(nextDogStates);
+      }
+
+      // Push live frame telemetry to LivingStageCanvas (0 React re-renders!)
+      liveActorsRef.current = visuals;
+      const totalPlayers = Math.max(1, actors.length);
+      wallDramaRef.current = {
+        breachLevel: wall.breach,
+        wallShake: wall.shake,
+        impactFlash: wall.impactFlash,
+        vecna: {
+          active: hasAnyThreat || onEdge.length > 0 || currentWinner === 'vecna',
+          xPct: vecna.x,
+          yPx: vecna.y,
+          facing: vecna.facing,
+          mode: vecnaMode,
+          armTarget: vecnaArmTarget,
+          handoverGlow: vecna.handoverGlow,
+        },
+        flayer: {
+          intensity: Math.min(1, 0.25 + ((trapped.length + critical.length * 0.6) / totalPlayers) * 0.9),
+          pulse: wall.flayerPulse,
+          targets: flayerTargets,
+        },
+      };
 
       rafId = window.requestAnimationFrame(tick);
     };
 
     rafId = window.requestAnimationFrame(tick);
-    window.addEventListener('resize', resize);
-    return () => {
-      window.removeEventListener('resize', resize);
-      if (rafId) window.cancelAnimationFrame(rafId);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [season.accent]);
+
+  // Escape closes overlay cleanly
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (selectedActorKey) setSelectedActorKey(null);
+        else onDismiss();
+      }
     };
-  }, [spawnBurstAtScreen]);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onDismiss, selectedActorKey]);
 
-  const handleStagePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const target = e.target as HTMLElement;
-    if (target.closest('[data-interactive-actor="true"]')) return;
-    particlesRef.current.push({
-      x: e.clientX,
-      y: e.clientY,
-      vx: 0,
-      vy: 0,
-      r: 6,
-      rot: 0,
-      vrot: 0,
-      life: 0,
-      maxLife: 0.9,
-      kind: 'ripple',
-      color: season.accent,
-    });
-    spawnBurstAtScreen(
-      e.clientX,
-      e.clientY,
-      season.hasFireworks ? 28 : 14,
-      season.particleColors,
-      season.hasFireworks ? 'fw' : 'spark',
-      season.hasFireworks ? 145 : 78
-    );
-  };
+  const handleJumpChapter = useCallback((idx: number) => {
+    chapterStartRef.current = performance.now();
+    setChapterIndex(idx);
+    setChapterProgress(0);
+    if (victoryWinnerRef.current) {
+      stageRef.current?.triggerMajorDrama();
+    }
+  }, []);
 
-  const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    pointerRef.current.active = true;
-    pointerRef.current.nx = (e.clientX / window.innerWidth - 0.5) * 2;
-    pointerRef.current.ny = (e.clientY / window.innerHeight - 0.5) * 2;
-  };
-
-  const showSideTimer = Boolean(
-    showTimer && activeRound && (activeRound.status === 'live' || activeRound.status === 'paused')
+  const handleActorClick = useCallback(
+    (actor: StagePlayerActor) => {
+      setSelectedActorKey((prev) => (prev === actor.key ? null : actor.key));
+      const sx = (actor.baseXPct / 100) * window.innerWidth;
+      const sy = window.innerHeight - actor.laneBottomPx - 32;
+      if (victoryWinnerRef.current) {
+        stageRef.current?.triggerActionAt(sx, sy);
+      }
+    },
+    []
   );
+
+  const handleCyclePreviewMood = useCallback((charId: CharacterId, nextMood: AvatarMood) => {
+    setPreviewMoodByChar((prev) => ({ ...prev, [charId]: nextMood }));
+  }, []);
+
+  const selectedActor = useMemo(
+    () => stageActors.find((a) => a.key === selectedActorKey) ?? null,
+    [stageActors, selectedActorKey]
+  );
+
+  const currentChapter = chapters[chapterIndex] ?? chapters[0];
+  const anyCriticalOrTrapped =
+    statusCounts.cursed_critical > 0 || statusCounts.trapped_void > 0;
+
+  // Always show timer in Rest View whenever a round exists (matching Admin & Projector!)
+  const showSideTimer = Boolean(showTimer && activeRound);
 
   return (
     <div
       role="dialog"
-      aria-label="Seasonal Real World and Upside Down vinyl diorama"
-      onPointerMove={handlePointerMove}
-      onPointerDown={handleStagePointerDown}
-      className="fixed inset-0 z-50 select-none overflow-hidden backdrop-blur-lg transition-all duration-700"
-      style={{
-        background: season.bgGradient,
-        boxShadow: season.rimShadow,
-      }}
+      aria-label="Live seasonal player stage"
+      className="fixed inset-0 z-50 select-none overflow-hidden"
     >
-      {/* Subtle Upside Down crimson wash on the right 28% */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-y-0 right-0 w-[28%]"
-        style={{
-          background:
-            'linear-gradient(90deg, rgba(231,29,54,0) 0%, rgba(76,5,25,0.42) 30%, rgba(25,6,14,0.82) 100%)',
-        }}
+      {/* Full-screen living seasonal canvas with silent world until win & team+seasonal crackers on victory */}
+      <LivingStageCanvas
+        season={season}
+        chapter={currentChapter}
+        chapterIndex={chapterIndex}
+        chapterProgress={chapterProgress}
+        stageRef={stageRef}
+        liveActorsRef={liveActorsRef}
+        wallDramaRef={wallDramaRef}
+        celebrationWinner={victoryWinner}
       />
 
-      {/* Glowing Dimensional Rift Tear dividing Real World & Upside Down */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-y-0 left-[72%] z-10 w-[3px] -translate-x-1/2"
-        style={{
-          background:
-            'linear-gradient(180deg, transparent 0%, #00F0FF 28%, #FFF7ED 50%, #E71D36 74%, transparent 100%)',
-          boxShadow: '0 0 22px rgba(231,29,54,0.85), 0 0 18px rgba(0,240,255,0.65)',
-        }}
-      />
-
-      {/* Christmas Frosted Glass Corner Web */}
-      {season.hasFrostWeb && (
-        <svg
-          className="pointer-events-none absolute inset-0 h-full w-full opacity-60"
-          viewBox="0 0 1440 900"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          <path d="M0 164 L108 72 L212 0 M0 86 L76 30 L132 0" stroke="rgba(224,242,254,0.58)" strokeWidth="1.2" fill="none" />
-          <path d="M1440 165 L1318 68 L1240 0 M1374 0 L1396 92 L1440 132" stroke="rgba(253,164,175,0.42)" strokeWidth="1.2" fill="none" />
-        </svg>
-      )}
-
-      {/* Draping Seasonal Fairy Lights (Christmas / New Year / Hawkins) */}
-      {season.hasFairyLights && (
-        <svg
-          className="pointer-events-none absolute left-0 top-0 h-20 w-[72%]"
-          viewBox="0 0 900 80"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          <path d="M0,16 Q150,58 300,20 T600,24 T900,14" stroke="rgba(226,232,240,0.3)" strokeWidth="1.6" fill="none" />
-          {[
-            { x: 95, y: 34, c: season.buntingColors[0] },
-            { x: 185, y: 39, c: season.buntingColors[1] },
-            { x: 270, y: 24, c: season.buntingColors[2] },
-            { x: 375, y: 40, c: season.buntingColors[3] },
-            { x: 475, y: 42, c: season.buntingColors[0] },
-            { x: 565, y: 28, c: season.buntingColors[1] },
-            { x: 675, y: 42, c: season.buntingColors[2] },
-            { x: 785, y: 34, c: season.buntingColors[3] },
-          ].map((b, idx) => (
-            <circle
-              key={idx}
-              cx={b.x}
-              cy={b.y}
-              r="4.5"
-              fill={b.c}
-              className="anim-season-bulb"
-              style={{
-                animationDelay: `${idx * 0.25}s`,
-                filter: `drop-shadow(0 0 9px ${b.c})`,
-              }}
-            />
-          ))}
-        </svg>
-      )}
-
-      {/* Pongal Mango-Leaf Thoranam Bunting along top */}
-      {season.hasThoranam && (
-        <svg
-          viewBox="0 0 900 48"
-          preserveAspectRatio="none"
-          className="pointer-events-none absolute left-0 top-0 h-12 w-[72%] opacity-85"
-          aria-hidden="true"
-        >
-          <line x1="0" y1="6" x2="900" y2="6" stroke="#FBBF24" strokeWidth="2" />
-          {Array.from({ length: 16 }, (_, i) => (
-            <g key={i} transform={`translate(${26 + i * 56}, 6)`}>
-              <path d="M0,0 C-9,14 -8,32 0,39 C8,32 9,14 0,0 Z" fill={i % 2 === 0 ? '#16A34A' : '#22C55E'} />
-              {i % 2 === 1 && <circle cx="0" cy="6" r="5" fill="#FBBF24" />}
-            </g>
-          ))}
-        </svg>
-      )}
-
-      {/* New Year Grand 2027 Sky-Burst Reveal */}
-      {season.hasYearReveal && (
-        <div
-          key={yearRevealKey}
-          className="anim-year-reveal pointer-events-none absolute left-[36%] top-[18%] z-10 -translate-x-1/2 text-center"
-        >
-          <p className="font-mono text-xs font-semibold uppercase tracking-[0.42em] text-[#FDE047]">
-            Happy New Year
-          </p>
-          <div
-            className="mt-1 font-display text-6xl font-bold tracking-[0.14em] text-transparent sm:text-8xl"
-            style={{
-              backgroundImage: 'linear-gradient(120deg, #FEF08A 0%, #FFFFFF 42%, #38BDF8 100%)',
-              WebkitBackgroundClip: 'text',
-              backgroundClip: 'text',
-              filter: 'drop-shadow(0 0 36px rgba(253,224,71,0.55))',
-            }}
-          >
-            {season.revealYear}
-          </div>
-        </div>
-      )}
-
-      {/* Unified real-time seasonal particle canvas */}
-      <canvas ref={canvasRef} className="pointer-events-none absolute inset-0" aria-hidden="true" />
-
-      {/* Top-Left Brand + Seasonal Greeting */}
-      <div className="pointer-events-none absolute left-6 top-6 z-20 sm:left-8 sm:top-7">
-        <p
-          className="font-mono text-[10px] font-semibold uppercase tracking-[0.26em]"
-          style={{ color: season.accent }}
-        >
-          Buildathon · {season.greeting}
-        </p>
-        <h2 className="mt-0.5 font-display text-xl font-semibold tracking-tight text-[#F0F9FF] sm:text-2xl">
+      {/* Minimal Top-Left Brand & Active Round Info */}
+      <div className="pointer-events-none absolute left-5 top-5 z-20 sm:left-7 sm:top-6">
+        <h2 className="font-display text-lg font-semibold tracking-tight text-[#F8FAFC]/95 drop-shadow-[0_2px_12px_rgba(0,0,0,0.45)] sm:text-xl">
           Vecna&apos;s Paradox
         </h2>
-      </div>
-
-      {/* Top-Right Medium Live Timer (strictly Admin / Projector only) */}
-      <div className="absolute right-6 top-6 z-20 flex flex-col items-end gap-2 sm:right-8 sm:top-7">
-        {showSideTimer && activeRound && (
-          <div data-interactive-actor="true">
-            <FloatingSideTimer
-              round={activeRound}
-              remainingSeconds={remainingSeconds}
-              remainingRatio={remainingRatio}
-              tensionLevel={tensionLevel}
-              placement="overlay"
-            />
-          </div>
-        )}
-      </div>
-
-      {/* World Headers above each half */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-[268px] z-10 hidden items-center px-8 font-mono text-[10px] uppercase tracking-[0.22em] sm:flex">
-        <span className="w-[72%] text-left" style={{ color: season.accent }}>
-          Real World · {season.label}
-        </span>
-        <span className="w-[28%] text-right text-[#FDA4AF]">Upside Down</span>
-      </div>
-
-      {/* Low-Poly Mountain Horizon + Seasonal Props */}
-      <svg
-        viewBox="0 0 1440 280"
-        preserveAspectRatio="none"
-        className="pointer-events-none absolute inset-x-0 bottom-12 h-64 w-full"
-        aria-hidden="true"
-      >
-        <defs>
-          <linearGradient id="smLeft" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor={season.mtnLeftTop} />
-            <stop offset="100%" stopColor={season.mtnLeftBottom} />
-          </linearGradient>
-          <linearGradient id="smRight" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor={season.mtnRightTop} />
-            <stop offset="100%" stopColor={season.mtnRightBottom} />
-          </linearGradient>
-        </defs>
-
-        {/* Pongal warm rising golden sun */}
-        {season.hasPongalPot && (
-          <g>
-            <circle cx="380" cy="145" r="78" fill="rgba(253,224,71,0.16)" />
-            <circle cx="380" cy="145" r="46" fill="rgba(251,191,36,0.48)" />
-          </g>
-        )}
-
-        {/* Real World low-poly peaks */}
-        <polygon points="0,226 150,92 220,226" fill="url(#smLeft)" />
-        <polygon points="150,92 220,226 320,226" fill="url(#smRight)" />
-        <polygon points="340,226 470,84 540,226" fill="url(#smLeft)" />
-        <polygon points="470,84 540,226 660,226" fill="url(#smRight)" />
-        <polygon points="710,226 845,100 915,226" fill="url(#smLeft)" />
-        <polygon points="845,100 915,226 1020,226" fill="url(#smRight)" />
-        {/* Upside Down dark jagged peaks */}
-        <polygon points="1038,226 1165,86 1245,226" fill="rgba(76,5,25,0.68)" />
-        <polygon points="1220,226 1350,74 1440,226" fill="rgba(45,8,20,0.88)" />
-
-        {/* Glossy beveled ground horizon */}
-        <rect x="0" y="226" width="1036" height="54" fill={season.groundTop} />
-        <line x1="0" y1="226" x2="1036" y2="226" stroke={season.groundBevel} strokeWidth="2.8" />
-        <rect x="1036" y="226" width="404" height="54" fill="rgba(76,5,25,0.52)" />
-        <line x1="1036" y1="226" x2="1440" y2="226" stroke="#E71D36" strokeWidth="2.8" />
-
-        {/* Glowing Hawkins Lab dome behind Brenner */}
-        <g transform="translate(888, 134)" opacity="0.8">
-          <rect x="0" y="34" width="96" height="58" rx="6" fill="#1E293B" stroke="#64748B" strokeWidth="1.2" />
-          <path d="M18,34 C18,10 78,10 78,34 Z" fill="#334155" stroke="#94A3B8" strokeWidth="1.2" />
-          {[14, 38, 62].map((x, i) => (
-            <rect key={x} x={x} y="50" width="18" height="16" rx="2" fill={i === 1 ? '#67E8F9' : '#FDE68A'} opacity="0.85" />
-          ))}
-        </g>
-
-        {/* Christmas Decorated Holiday Pine Tree */}
-        {season.hasChristmasTree && (
-          <g transform="translate(152, 86)">
-            <rect x="34" y="114" width="14" height="26" rx="2" fill="#78350F" />
-            <polygon points="41,10 78,66 4,66" fill="#166534" stroke="#86EFAC" strokeWidth="0.9" />
-            <polygon points="41,38 84,96 -2,96" fill="#15803D" stroke="#86EFAC" strokeWidth="0.9" />
-            <polygon points="41,66 90,118 -8,118" fill="#14532D" stroke="#BAE6FD" strokeWidth="1.1" />
-            <circle cx="41" cy="8" r="6" fill="#FDE047" style={{ filter: 'drop-shadow(0 0 10px #FDE047)' }} />
-            {[
-              { x: 24, y: 58, c: '#FB7185' },
-              { x: 56, y: 62, c: '#7DD3FC' },
-              { x: 18, y: 90, c: '#FDE047' },
-              { x: 46, y: 88, c: '#FB7185' },
-              { x: 64, y: 94, c: '#4ADE80' },
-              { x: 30, y: 110, c: '#7DD3FC' },
-              { x: 56, y: 110, c: '#FDE047' },
-            ].map((o, i) => (
-              <circle
-                key={i}
-                cx={o.x}
-                cy={o.y}
-                r="4"
-                fill={o.c}
-                className="anim-season-bulb"
-                style={{ animationDelay: `${i * 0.28}s` }}
-              />
-            ))}
-          </g>
-        )}
-
-        {/* Pongal Festival Props: Swaying Sugarcane + Kolam */}
-        {season.hasPongalPot && (
-          <g>
-            <path d="M98,226 Q90,152 80,96" stroke="#22C55E" strokeWidth="6" strokeLinecap="round" fill="none" />
-            <path d="M80,96 Q54,88 44,110 M80,96 Q98,74 120,86" stroke="#4ADE80" strokeWidth="3.5" strokeLinecap="round" fill="none" />
-            <path d="M180,226 Q188,158 196,104" stroke="#16A34A" strokeWidth="6" strokeLinecap="round" fill="none" />
-            <path d="M196,104 Q218,94 232,114 M196,104 Q180,82 162,92" stroke="#4ADE80" strokeWidth="3.5" strokeLinecap="round" fill="none" />
-            <g transform="translate(560, 254)">
-              <ellipse rx="78" ry="14" fill="none" stroke="#FFFBEB" strokeWidth="1.6" strokeDasharray="4 3" />
-              <ellipse rx="46" ry="9" fill="none" stroke="#F43F5E" strokeWidth="1.6" />
-              <circle r="5" fill="#FDE047" />
-            </g>
-          </g>
-        )}
-      </svg>
-
-      {/* Playful Snowball / Confetti / Petal Toss Arc between Dustin & Lucas */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed bottom-[104px] left-[41%] z-20 hidden sm:block"
-      >
-        <div
-          className="anim-toss-arc h-3.5 w-3.5 rounded-full shadow-lg"
-          style={{
-            background:
-              season.id === 'christmas'
-                ? '#F0F9FF'
-                : season.id === 'pongal'
-                  ? '#FBBF24'
-                  : season.id === 'new_year'
-                    ? '#FDE047'
-                    : '#00F0FF',
-            boxShadow: `0 0 12px ${season.accent}`,
-          }}
-        />
-      </div>
-
-      {/* Musical note floating above Eddie */}
-      <div
-        aria-hidden="true"
-        className="anim-season-float-note pointer-events-none fixed bottom-[132px] left-[66%] z-20 hidden font-display text-sm font-bold text-[#FDE047] sm:block"
-      >
-        ♪
-      </div>
-
-      {/* Interactive Pongal Boiling Clay Pot button */}
-      {season.hasPongalPot && (
-        <button
-          type="button"
-          data-interactive-actor="true"
-          onClick={triggerSeasonalCelebration}
-          className={`fixed bottom-[152px] left-[39%] z-20 flex -translate-x-1/2 cursor-pointer flex-col items-center border-0 bg-transparent p-0 transition-transform ${
-            pongalBoil ? 'scale-115' : 'hover:scale-105'
-          }`}
-          title="Click the Pongal pot!"
-        >
-          <svg viewBox="0 0 64 56" className="h-14 w-16" aria-hidden="true">
-            <path d="M18,22 Q32,10 46,22 Q48,29 40,30 Q32,26 24,30 Q16,29 18,22 Z" fill="#FFFBEB" />
-            <ellipse cx="32" cy="20" rx="14" ry="5" fill="#FEF08A" />
-            <ellipse cx="32" cy="36" rx="20" ry="16" fill="#B45309" stroke="#FDE68A" strokeWidth="1.2" />
-            <path d="M14,34 Q32,42 50,34" stroke="#FDE047" strokeWidth="2.2" fill="none" />
-            <path d="M16,41 Q32,47 48,41" stroke="#F43F5E" strokeWidth="1.8" fill="none" />
-          </svg>
-        </button>
-      )}
-
-      {/* Floating cute speech bubbles */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-14 z-30 h-56 w-full">
-        {emotes.map((em) => (
-          <div
-            key={em.id}
-            className="absolute -translate-x-1/2 -translate-y-full rounded-full border bg-[#050c17]/90 px-2.5 py-0.5 font-mono text-[11px] font-bold shadow-[0_8px_20px_rgba(0,0,0,0.45)] backdrop-blur-md"
-            style={{
-              left: `${em.xPct}%`,
-              bottom: `${em.yPx}px`,
-              color: em.accent,
-              borderColor: `${em.accent}66`,
-            }}
-          >
-            {em.text}
-          </div>
-        ))}
-      </div>
-
-      {/* LIVE MOVING & PLAYING CAST ON REAL WORLD SIDE */}
-      <div className="fixed inset-x-0 bottom-[70px] z-20 hidden w-full sm:block">
-        {/* Wheeler Family Trio (Karen, Ted, Nancy) gently swaying */}
-        <div className="anim-season-wave absolute bottom-0 left-[6.5%] -translate-x-1/2">
-          <div className={jumpingId === 'Wheelers' ? 'anim-face-pop' : ''}>
-            <WheelerFamilyVinyl
-              size={34}
-              onClick={() => triggerActorReaction('Wheelers', 6.5, '#FDA4AF')}
-            />
-          </div>
+        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] font-medium">
+          <span style={{ color: season.accent }}>
+            {season.tamilLabel ? `${season.tamilLabel} · ${season.label}` : season.label}
+          </span>
+          {activeRound && (
+            <span className="font-mono text-[#CBD5E1]/75">
+              · Round {activeRound.round_number} ({activeRound.status})
+            </span>
+          )}
         </div>
 
-        {/* Joyce Byers gently waving her glowing fairy lights */}
-        <div className="anim-season-wave absolute bottom-0 left-[14.5%] -translate-x-1/2" style={{ animationDelay: '0.5s' }}>
-          <div className={jumpingId === 'Joyce' ? 'anim-face-pop' : ''}>
-            <JoyceVinyl
-              size={40}
-              onClick={() => triggerActorReaction('Joyce', 14.5, '#FDE68A')}
-            />
-          </div>
-        </div>
+        {/* Live Projector-Synced Mood Summary Strip */}
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+          {hasRealSessions ? (
+            MOOD_ORDER.filter((m) => statusCounts[m] > 0).map((m) => (
+              <span
+                key={m}
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#050c17]/70 px-2.5 py-0.5 font-mono text-[10px] font-semibold backdrop-blur-md"
+                style={{ color: MOOD_COLOR[m] }}
+              >
+                <span
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ background: MOOD_COLOR[m] }}
+                />
+                {MOOD_LABEL[m]} {statusCounts[m]}
+              </span>
+            ))
+          ) : (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-[#050c17]/60 px-2.5 py-0.5 font-mono text-[10px] text-[#CBD5E1]/75 backdrop-blur-md">
+              Click any character to preview live play statuses
+            </span>
+          )}
 
-        {/* Playing-round CharacterAvatar Vinyl Cast (autonomously roaming, hopping & waving!) */}
-        {heroes.map((hero) => (
-          <button
-            key={hero.id}
-            type="button"
-            data-interactive-actor="true"
-            onClick={() => triggerActorReaction(hero.id, hero.xPct, season.accent)}
-            style={{
-              left: `${hero.xPct}%`,
-              bottom: `${hero.yOffset}px`,
-              transition: `left ${hero.durationMs}ms cubic-bezier(0.22, 1, 0.36, 1)`,
-            }}
-            className="absolute -translate-x-1/2 cursor-pointer border-0 bg-transparent p-0 focus:outline-none"
-          >
-            <div
-              className={
-                jumpingId === hero.id
-                  ? 'anim-face-pop'
-                  : hero.activity === 'hop'
-                    ? 'anim-season-hop'
-                    : hero.activity === 'wave'
-                      ? 'anim-season-wave'
-                      : 'anim-season-walk'
-              }
+          {hasRealSessions && (
+            <span
+              className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold backdrop-blur-md"
               style={{
-                transform: hero.facing === 'left' ? 'scaleX(-1)' : undefined,
+                borderColor: `${ruler.accent}70`,
+                color: ruler.accent,
+                background: 'rgba(5,12,23,0.72)',
               }}
             >
-              <CharacterAvatar
-                character={hero.id}
-                mood={hero.mood}
-                size={hero.size}
-                label={hero.id}
-                interactive
-              />
-            </div>
-          </button>
-        ))}
-
-        {/* Billy Hargrove smoothly cruising */}
-        <div
-          className="absolute opacity-95"
-          style={{
-            left: `${billyPos.xPct}%`,
-            bottom: 58,
-            transform: 'translateX(-50%)',
-            transition: `left ${billyPos.durationMs}ms cubic-bezier(0.22, 1, 0.36, 1)`,
-          }}
-        >
-          <div className={jumpingId === 'Billy' ? 'anim-face-pop' : 'anim-season-walk'}>
-            <BillyVinyl
-              size={36}
-              onClick={() => triggerActorReaction('Billy', billyPos.xPct, '#93C5FD')}
-            />
-          </div>
-        </div>
-
-        {/* Dr. Brenner patrolling outside Hawkins Research Lab */}
-        <div
-          className="absolute"
-          style={{
-            left: `${brennerPos.xPct}%`,
-            bottom: 58,
-            transform: 'translateX(-50%)',
-            transition: `left ${brennerPos.durationMs}ms cubic-bezier(0.22, 1, 0.36, 1)`,
-          }}
-        >
-          <div className={jumpingId === 'Brenner' ? 'anim-face-pop' : 'anim-season-wave'}>
-            <BrennerVinyl
-              size={38}
-              onClick={() => triggerActorReaction('Brenner', brennerPos.xPct, '#CBD5E1')}
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Compact mobile Real World cast strip */}
-      <div className="fixed bottom-[72px] left-2 right-[30%] z-20 flex items-end justify-around gap-1 sm:hidden">
-        <div className="anim-season-wave">
-          <JoyceVinyl size={28} label="Joyce" onClick={() => triggerActorReaction('Joyce', 14, '#FDE68A')} />
-        </div>
-        <div className="anim-season-walk">
-          <CharacterAvatar character="Mike" mood="calm_focus" size={28} interactive />
-        </div>
-        <div className="anim-season-hop">
-          <CharacterAvatar character="Eleven" mood="escaped_joy" size={28} interactive />
-        </div>
-        <div className="anim-season-wave">
-          <BrennerVinyl size={28} label="Brenner" onClick={() => triggerActorReaction('Brenner', 56, '#CBD5E1')} />
-        </div>
-      </div>
-
-      {/* UPSIDE DOWN LIVE CAST (Full Demogorgon Vinyl + Autonomous Prowling Demodog) */}
-      <div className="fixed inset-x-0 bottom-[70px] z-20">
-        <div className="anim-season-sway absolute bottom-1 left-[82%] -translate-x-1/2 sm:left-[83%]">
-          <div className={jumpingId === 'Demogorgon' ? 'anim-face-pop' : ''}>
-            <DemogorgonVinyl
-              size={60}
-              onClick={() => triggerActorReaction('Demogorgon', 83, '#FB7185')}
-            />
-          </div>
-        </div>
-
-        <div
-          className="absolute bottom-0 -translate-x-1/2 transition-[left] duration-1000 ease-[cubic-bezier(0.22,1,0.36,1)]"
-          style={{ left: `${dogPosPct}%` }}
-        >
-          <div className={jumpingId === 'Demodog' ? 'anim-face-pop' : ''}>
-            <DemodogSprite
-              state={dogState}
-              size={44}
-              facing={dogFacing}
-              label="Demodog"
-              onClick={() => {
-                setDogState('capturing');
-                triggerActorReaction('Demodog', dogPosPct, '#E71D36');
-              }}
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Bottom Bar: Seasonal Preview Switcher + Celebrate Action + Return Button */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-3.5 z-30 flex flex-wrap items-center justify-center gap-2 px-4">
-        <button
-          type="button"
-          data-interactive-actor="true"
-          onClick={triggerSeasonalCelebration}
-          className="pointer-events-auto inline-flex cursor-pointer items-center gap-1.5 rounded-full border bg-[#050c17]/85 px-3.5 py-1.5 font-mono text-[10px] font-semibold shadow-lg backdrop-blur-md transition-transform hover:scale-105"
-          style={{ color: season.accent, borderColor: `${season.accent}66` }}
-        > 
-          {season.id === 'new_year' ? (
-            <PartyPopper className="h-3.5 w-3.5" />
-          ) : season.id === 'pongal' ? (
-            <Sun className="h-3.5 w-3.5" />
-          ) : (
-            <Snowflake className="h-3.5 w-3.5" />
+              <Crown className="h-3 w-3" />
+              {ruler.label}
+            </span>
           )}
-          {season.id === 'new_year'
-            ? 'Launch 2027'
-            : season.id === 'pongal'
-              ? 'Boil Pongal'
-              : season.id === 'christmas'
-                ? 'Snow Flurry'
-                : 'Spark'}
-        </button> 
+        </div>
+      </div>
 
+      {/* Subtle Latest Live Event Pulse (Projector-synced, only when a real event exists) */}
+      {latestIncident && (
+        <div className="pointer-events-none fixed left-1/2 top-5 z-20 hidden -translate-x-1/2 lg:block">
+          <div className="rounded-full border border-white/12 bg-[#050c17]/68 px-3.5 py-1 font-mono text-[10px] text-[#E2E8F0]/90 backdrop-blur-md">
+            <span
+              className="mr-2 font-bold uppercase"
+              style={{
+                color:
+                  latestIncident.category === 'escape'
+                    ? '#00F0FF'
+                    : latestIncident.category === 'trapped'
+                      ? '#E71D36'
+                      : '#F59E0B',
+              }}
+            >
+              {latestIncident.category}
+            </span>
+            {latestIncident.message}
+          </div>
+        </div>
+      )}
+
+      {/* Top-Right Live Timer (Always shown in Rest View when round exists) */}
+      <div className="absolute right-5 top-5 z-20 sm:right-7 sm:top-6">
+        {showSideTimer && activeRound && (
+          <FloatingSideTimer
+            round={activeRound}
+            remainingSeconds={remainingSeconds}
+            remainingRatio={remainingRatio}
+            tensionLevel={tensionLevel}
+            placement="overlay"
+          />
+        )}
+      </div>
+
+      {/* REAL LIVE PARTICIPANT CHARACTERS (Driven by live Supabase sessions & timer!) */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10 h-60 w-full">
+        {stageActors.map((actor) => {
+          const isSelected = selectedActorKey === actor.key;
+          const moodColor = MOOD_COLOR[actor.mood];
+          return (
+            <div
+              key={actor.key}
+              ref={(el) => {
+                actorDomRefs.current[actor.key] = el;
+              }}
+              className="pointer-events-auto absolute -translate-x-1/2 cursor-pointer will-change-transform"
+              style={{
+                left: `${actor.baseXPct}%`,
+                bottom: `${actor.laneBottomPx}px`,
+                zIndex: isSelected ? 90 : Math.round(80 - actor.laneBottomPx * 0.4),
+              }}
+              onClick={() => handleActorClick(actor)}
+            >
+              <div>
+                <CharacterAvatar
+                  character={actor.character}
+                  mood={actor.mood}
+                  size={actor.isLiveSession ? 40 : 38}
+                  showMoodRing
+                  interactive
+                />
+              </div>
+
+              {/* Compact player tag beneath feet showing real name + status dot */}
+              <div className="mt-0.5 flex items-center justify-center gap-1 whitespace-nowrap rounded-full bg-[#050c17]/78 px-1.5 py-[1px] font-mono text-[9px] font-medium text-[#F8FAFC]/90 backdrop-blur-sm">
+                <span
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ background: moodColor }}
+                />
+                <span className="max-w-[78px] truncate">
+                  {actor.isLiveSession ? actor.participantName : actor.character}
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Dynamic Upside Down Creatures: Demogorgon + Released Hunter Demodog Pack */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10 h-56">
         <div
-          data-interactive-actor="true"
-          className="pointer-events-auto inline-flex items-center gap-0.5 rounded-full border border-white/15 bg-[#050c17]/80 p-1 backdrop-blur-md"
+          className={`absolute bottom-[46px] left-[92%] -translate-x-1/2 transition-transform duration-700 ${
+            victoryWinner === 'demodog' ? 'animate-bounce' : ''
+          }`}
+          style={{
+            transform:
+              victoryWinner === 'demodog'
+                ? 'translateX(-50%) scale(1.22)'
+                : anyCriticalOrTrapped
+                  ? 'translateX(-50%) scale(1.08)'
+                  : 'translateX(-50%)',
+          }}
         >
-          <button
-            type="button"
-            onClick={() => setSeasonMode('auto')}
-            className={`cursor-pointer rounded-full px-2.5 py-1 font-mono text-[10px] font-medium transition-colors ${
-              seasonMode === 'auto'
-                ? 'bg-white/15 text-white'
-                : 'text-[#94A3B8] hover:text-white'
-            }`}
+          <DemogorgonVinyl size={54} />
+        </div>
+        {Array.from({ length: desiredDogCount }).map((_, idx) => (
+          <div
+            key={`hunter-dog-${idx}`}
+            ref={(el) => {
+              dogDomRefs.current[idx] = el;
+            }}
+            className="absolute bottom-[36px] -translate-x-1/2 will-change-transform"
+            style={{ left: `${86 + idx * 2}%`, zIndex: 25 + idx }}
           >
-            Auto
-          </button>
-          {SEASON_IDS.map((sid) => {
-            const active = seasonMode === sid;
-            const cfg = SEASON_CONFIGS[sid];
+            <div>
+              <DemodogSprite state={dogSpriteStates[idx] ?? 'guarding'} size={idx === 0 ? 44 : 38} facing="left" />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Selected Player Inspection Card (Real data OR interactive mood preview when empty) */}
+      {selectedActor && (
+        <div className="fixed bottom-20 left-1/2 z-40 w-[min(360px,92vw)] -translate-x-1/2 rounded-2xl border border-white/15 bg-[#060f1d]/92 p-3.5 shadow-[0_18px_48px_rgba(0,0,0,0.65)] backdrop-blur-xl">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <CharacterAvatar character={selectedActor.character} mood={selectedActor.mood} size={42} showMoodRing />
+              <div>
+                <p className="font-display text-sm font-semibold text-[#F8FAFC]">
+                  {selectedActor.isLiveSession ? selectedActor.participantName : selectedActor.character}
+                </p>
+                <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[10px]">
+                  <span style={{ color: MOOD_COLOR[selectedActor.mood] }} className="font-semibold">
+                    {MOOD_LABEL[selectedActor.mood]}
+                  </span>
+                  <span className="text-[#94A3B8]">· {selectedActor.character}</span>
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedActorKey(null)}
+              aria-label="Close character details"
+              className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[#94A3B8] hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {selectedActor.isLiveSession ? (
+            <div className="mt-3">
+              <div className="flex items-center justify-between font-mono text-[10px] text-[#CBD5E1]">
+                <span>Progress</span>
+                <span className="tabular-nums">
+                  {selectedActor.answeredCount} / {totalQuestions || '?'}
+                </span>
+              </div>
+              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-white/12">
+                <div
+                  className="h-full rounded-full transition-all duration-500"
+                  style={{
+                    width: `${totalQuestions > 0 ? Math.min(100, Math.round((selectedActor.answeredCount / totalQuestions) * 100)) : 0}%`,
+                    background: MOOD_COLOR[selectedActor.mood],
+                  }}
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="mt-3">
+              <p className="mb-1.5 font-mono text-[10px] text-[#94A3B8]">
+                Preview status interaction for {selectedActor.character}:
+              </p>
+              <div className="flex flex-wrap gap-1">
+                {MOOD_ORDER.map((m) => {
+                  const active = selectedActor.mood === m;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => handleCyclePreviewMood(selectedActor.character, m)}
+                      className={`cursor-pointer rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium transition-colors ${
+                        active ? 'bg-white/15 text-white' : 'border-white/10 text-[#CBD5E1]/70 hover:text-white'
+                      }`}
+                      style={active ? { borderColor: MOOD_COLOR[m], color: MOOD_COLOR[m] } : undefined}
+                    >
+                      {MOOD_LABEL[m]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Clean Bottom Bar: Seasonal Chapter Scrubber + optional Pongal Preview pills + Return */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-4 z-30 flex flex-wrap items-center justify-center gap-2.5 px-4">
+        <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-white/15 bg-[#050c17]/75 px-2.5 py-1.5 backdrop-blur-md">
+          {chapters.map((ch, idx) => {
+            const active = idx === chapterIndex;
+            const past = idx < chapterIndex;
             return (
               <button
-                key={sid}
+                key={ch.id}
                 type="button"
-                onClick={() => setSeasonMode(sid)}
-                className={`cursor-pointer rounded-full px-2.5 py-1 font-mono text-[10px] font-medium transition-colors ${
-                  active
-                    ? 'bg-white/15 text-white'
-                    : 'text-[#94A3B8] hover:text-white'
-                }`}
-                style={active ? { color: cfg.accent } : undefined}
+                onClick={() => handleJumpChapter(idx)}
+                className="flex cursor-pointer items-center gap-2 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors hover:text-white"
+                style={{ color: active ? '#F8FAFC' : 'rgba(226,232,240,0.58)' }}
               >
-                {cfg.label}
+                <span className="relative h-1 w-7 overflow-hidden rounded-full bg-white/18">
+                  <span
+                    className="absolute inset-y-0 left-0 rounded-full transition-[width] duration-100"
+                    style={{
+                      width: past ? '100%' : active ? `${Math.round(chapterProgress * 100)}%` : '0%',
+                      background: season.accent,
+                    }}
+                  />
+                </span>
+                <span className="hidden sm:inline">{ch.label}</span>
               </button>
             );
           })}
         </div>
 
+        {pongalPreviewIdx !== null && onSelectPongalPreview && (
+          <div className="pointer-events-auto inline-flex flex-wrap items-center gap-0.5 rounded-full border border-[#FBBF24]/35 bg-[#120b05]/80 p-1 backdrop-blur-md">
+            {PONGAL_SEASON_IDS.map((sid, idx) => {
+              const cfg = SEASON_CONFIGS[sid];
+              const active = pongalPreviewIdx === idx;
+              const shortName = cfg.label.replace(' Pongal', '').replace(' Thirunaal', '');
+              return (
+                <button
+                  key={sid}
+                  type="button"
+                  onClick={() => onSelectPongalPreview(idx)}
+                  className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    active ? 'bg-white/15 text-white' : 'text-[#FDE68A]/70 hover:text-white'
+                  }`}
+                  style={active ? { color: cfg.accent } : undefined}
+                >
+                  {shortName}
+                </button>
+              );
+            })}
+            {onExitPongalPreview && (
+              <button
+                type="button"
+                onClick={onExitPongalPreview}
+                title="Exit Pongal preview"
+                aria-label="Exit Pongal preview"
+                className="ml-0.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[#FDE68A]/70 transition-colors hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        )}
+
         <button
           type="button"
-          data-interactive-actor="true"
           onClick={onDismiss}
-          className="pointer-events-auto inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/20 bg-[#050c17]/85 px-4 py-1.5 font-mono text-[11px] font-medium text-[#F8FAFC] shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md transition-all hover:border-white/40 hover:bg-[#0c1b2e]"
+          className="pointer-events-auto inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/20 bg-[#050c17]/80 px-4 py-1.5 text-[12px] font-medium text-[#F8FAFC] shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md transition-all hover:border-white/40 hover:bg-[#0c1b2e]"
         >
           <ArrowLeft className="h-3.5 w-3.5" style={{ color: season.accent }} />
           Return
